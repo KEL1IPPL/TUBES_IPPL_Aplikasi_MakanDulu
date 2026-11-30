@@ -59,16 +59,24 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
   } | null>(null);
 
   const eksekusiTambahMenu = (menu: MenuItem, timpaKeranjang = false) => {
-    // Sinkronkan ke database Keranjang
-    apiClient.masukanItemKeKeranjang(menu.id, 1).catch((err) => {
-      console.warn('Gagal sync menu ke database keranjang:', err);
-    });
+    // Sinkronkan ke database Keranjang (kosongkan dulu jika mengganti resto)
+    const syncDb = async () => {
+      try {
+        if (timpaKeranjang) {
+          await apiClient.kosongkanKeranjang();
+        }
+        await apiClient.masukanItemKeKeranjang(menu.id, 1);
+      } catch (err) {
+        console.warn('Gagal sync menu ke database keranjang:', err);
+      }
+    };
+    syncDb();
 
     setCart((prev) => {
       const daftarDasar = timpaKeranjang ? [] : prev;
       const existing = daftarDasar.find((x) => x.menuId === menu.id || x.name === menu.name);
       if (existing) {
-        return daftarDasar.map((x) => (x.id === existing.id ? { ...x, qty: x.qty + 1 } : x));
+        return daftarDasar.map((x) => (x.id === existing.id ? { ...x, price: menu.price, qty: x.qty + 1 } : x));
       }
       return [
         ...daftarDasar,
@@ -80,6 +88,7 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
           qty: 1,
           sublabel: menu.modifier || 'Rasa Autentik Gurih',
           restaurant: menu.restaurant,
+          stok: menu.stok,
           isAvailable: menu.isAvailable,
         }
       ];

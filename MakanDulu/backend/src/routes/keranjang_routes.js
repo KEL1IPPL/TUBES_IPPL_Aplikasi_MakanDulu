@@ -5,6 +5,7 @@ const router = express.Router();
 const {
   getKeranjang,
   tambahItemKeranjang,
+  updateJumlahItemKeranjang,
   hapusItemKeranjang,
   kosongkanKeranjang,
 } = require('../controller/keranjang_controller');
@@ -24,7 +25,11 @@ router.get('/', autentikasiOpsional, getKeranjang);
 // POST /api/keranjang -> Tambah/Update item ke keranjang
 router.post('/', autentikasiOpsional, tambahItemKeranjang);
 
-// DELETE /api/keranjang/:idItemKeranjang -> Hapus satu item
+// PATCH /api/keranjang/menu/:idMenu -> Set jumlah eksplisit item berdasar idMenu
+router.patch('/menu/:idMenu', autentikasiOpsional, updateJumlahItemKeranjang);
+
+// DELETE /api/keranjang/item/:idItemKeranjang & /:idItemKeranjang -> Hapus satu item
+router.delete('/item/:idItemKeranjang', autentikasiOpsional, hapusItemKeranjang);
 router.delete('/:idItemKeranjang', autentikasiOpsional, hapusItemKeranjang);
 
 // DELETE /api/keranjang -> Kosongkan keranjang

@@ -44,11 +44,9 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
     }
   }, [userProfile?.id]);
 
-  // Poll backend tiap 4 detik agar pesanan Non-COD yang baru dibayar langsung muncul di dashboard
+  // Muat daftar pesanan sekali saat dashboard dibuka / halaman di-refresh
   useEffect(() => {
     muatPesananPenjual();
-    const poll = setInterval(muatPesananPenjual, 4000);
-    return () => clearInterval(poll);
   }, [muatPesananPenjual]);
 
   // Countdown tick tiap 1 detik mengikuti batasKonfirmasiAt dari server

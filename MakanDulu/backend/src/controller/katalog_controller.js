@@ -394,7 +394,7 @@ const masukanItemKeKeranjang = async (req, res) => {
   try {
     // 15. cek stok item -> Entity Menu
     const [menuRows] = await db.execute(
-      `SELECT idMenu, idPenjual, namaMenu, harga, statusAktif 
+      `SELECT idMenu, idPenjual, namaMenu, harga, stok, statusAktif 
        FROM Menu 
        WHERE idMenu = ?`,
       [idMenu]
@@ -410,7 +410,7 @@ const masukanItemKeKeranjang = async (req, res) => {
     const menu = menuRows[0];
 
     // 16. ketersediaan stok ("tersedia")
-    if (menu.statusAktif === 0 || menu.statusAktif === false) {
+    if (menu.statusAktif === 0 || menu.statusAktif === false || Number(menu.stok ?? 10) <= 0) {
       return res.status(400).json({
         success: false,
         message: `Menu "${menu.namaMenu}" sedang tidak tersedia (stok habis).`,
@@ -434,7 +434,7 @@ const masukanItemKeKeranjang = async (req, res) => {
       idKeranjang = cartRows[0].idKeranjang;
     }
 
-    const hargaSatuan = Number(menu.harga);
+    const hargaSatuan = Math.round(Number(menu.harga));
 
     // Cek apakah item sudah ada di ItemKeranjang
     const [existingItem] = await db.execute(
@@ -447,8 +447,8 @@ const masukanItemKeKeranjang = async (req, res) => {
       const jumlahBaru = existingItem[0].jumlah + jumlah;
       const subtotalBaru = hargaSatuan * jumlahBaru;
       await db.execute(
-        'UPDATE ItemKeranjang SET jumlah = ?, subtotal = ? WHERE idItemKeranjang = ?',
-        [jumlahBaru, subtotalBaru, existingItem[0].idItemKeranjang]
+        'UPDATE ItemKeranjang SET jumlah = ?, hargaSatuan = ?, subtotal = ? WHERE idItemKeranjang = ?',
+        [jumlahBaru, hargaSatuan, subtotalBaru, existingItem[0].idItemKeranjang]
       );
       idItemKeranjang = existingItem[0].idItemKeranjang;
     } else {

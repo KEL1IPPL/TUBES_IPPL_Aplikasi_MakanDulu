@@ -393,6 +393,7 @@ export interface CartDbItem {
   subtotal: number;
   imageUrl?: string;
   restaurant?: string;
+  stok?: number;
   isAvailable?: boolean;
 }
 
@@ -416,6 +417,39 @@ export const getKeranjang = async (idPembeli?: number | string): Promise<CartDbR
   const data = (await safeParseJson(response)) as CartDbResponse;
   if (!response.ok || data.success === false) {
     throw new ApiError(data.message || 'Gagal memuat keranjang.', response.status, data);
+  }
+  return data;
+};
+
+export const updateItemKeranjangByMenu = async (
+  idMenu: number | string,
+  jumlah: number,
+  idPembeli?: number | string
+) => {
+  const token = localStorage.getItem('makandulu_token');
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const numericId =
+    typeof idMenu === 'number'
+      ? idMenu
+      : parseInt(String(idMenu).replace(/\D/g, ''), 10) || idMenu;
+
+  const response = await fetch(`/api/keranjang/menu/${numericId}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ idMenu: numericId, jumlah, idPembeli }),
+  });
+  return safeParseJson(response);
+};
+
+export const getVoucherAktif = async () => {
+  const response = await fetch('/api/pemesanan/vouchers');
+  const data = await safeParseJson<{ success: boolean; data: any[]; message?: string }>(response);
+  if (!response.ok || data.success === false) {
+    throw new ApiError(data.message || 'Gagal memuat daftar voucher.', response.status, data);
   }
   return data;
 };
@@ -973,8 +1007,10 @@ const apiClient = {
   getDaftarTokoKatalog,
   masukanItemKeKeranjang,
   getKeranjang,
+  updateItemKeranjangByMenu,
   hapusItemKeranjang,
   kosongkanKeranjang,
+  getVoucherAktif,
   simpanPreferensiMakanan,
   lewatiPreferensiMakanan,
   getRiwayatPesanan,

@@ -152,16 +152,19 @@ export const PelacakanPesanan: React.FC<PelacakanPesananProps> = ({
     }
   }, [currentOrder, onUpdateOrder, showToast]);
 
+  const sinkronkanRef = useRef(sinkronkanStatusDariServer);
+  sinkronkanRef.current = sinkronkanStatusDariServer;
+
+  // Muat status pesanan sekali saat halaman dimuat/di-refresh (tidak perlu refresh saat pesanan sudah selesai)
   useEffect(() => {
     if (!currentOrder?.idPesanan) return;
-    if (['selesai', 'ditolak_cod', 'auto_batal_10mnt'].includes(orderStatus)) return;
+    const statusAwal = mapDbStatusToUi(currentOrder.statusPesananDb, currentOrder.status);
+    if (['selesai', 'ditolak_cod', 'auto_batal_10mnt'].includes(statusAwal)) return;
 
-    sinkronkanStatusDariServer();
-    const timer = setInterval(sinkronkanStatusDariServer, 3000);
-    return () => clearInterval(timer);
-  }, [currentOrder?.idPesanan, orderStatus, sinkronkanStatusDariServer]);
+    sinkronkanRef.current();
+  }, [currentOrder?.idPesanan]);
 
-  // Countdown tick tiap detik saat menunggu konfirmasi penjual
+  // Countdown tick lokal tiap detik saat menunggu konfirmasi penjual (tanpa auto-refresh ke server)
   useEffect(() => {
     if (orderStatus !== 'menunggu_konfirmasi') return;
     const ticker = setInterval(() => {
@@ -171,15 +174,12 @@ export const PelacakanPesanan: React.FC<PelacakanPesananProps> = ({
           Math.floor((new Date(batasKonfirmasiAt).getTime() - Date.now()) / 1000)
         );
         setRemainingSecs(diff);
-        if (diff <= 0) {
-          sinkronkanStatusDariServer();
-        }
       } else {
         setRemainingSecs((s) => Math.max(0, s - 1));
       }
     }, 1000);
     return () => clearInterval(ticker);
-  }, [orderStatus, batasKonfirmasiAt, sinkronkanStatusDariServer]);
+  }, [orderStatus, batasKonfirmasiAt]);
 
   const formatTimer = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -928,6 +928,30 @@ export const PelacakanPesanan: React.FC<PelacakanPesananProps> = ({
 
             <div className="pt-3 border-t border-[#f0f3ff] text-[11px] text-[#5a4138] space-y-1.5">
               <div className="flex justify-between">
+                <span>Subtotal Menu:</span>
+                <span className="font-bold text-[#111c2d]">
+                  Rp {(order.subtotal ?? order.items.reduce((s, it) => s + it.price * it.qty, 0)).toLocaleString('id-ID')}
+                </span>
+              </div>
+              {order.shippingFee > 0 && (
+                <div className="flex justify-between">
+                  <span>Ongkos Kirim:</span>
+                  <span className="font-bold text-[#111c2d]">Rp {order.shippingFee.toLocaleString('id-ID')}</span>
+                </div>
+              )}
+              {order.serviceFee > 0 && (
+                <div className="flex justify-between">
+                  <span>Biaya Layanan:</span>
+                  <span className="font-bold text-[#111c2d]">Rp {order.serviceFee.toLocaleString('id-ID')}</span>
+                </div>
+              )}
+              {order.discount > 0 && (
+                <div className="flex justify-between text-[#006c49] font-bold">
+                  <span>Diskon Voucher{order.kodeVoucher ? ` (${order.kodeVoucher})` : ''}:</span>
+                  <span>- Rp {order.discount.toLocaleString('id-ID')}</span>
+                </div>
+              )}
+              <div className="flex justify-between pt-1.5 border-t border-[#f0f3ff]">
                 <span>Alamat Antar:</span>
                 <span className="font-bold text-[#111c2d] text-right max-w-[200px]">
                   {order.address.street}

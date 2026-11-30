@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { CartItem, DeliveryAddress, PaymentMethod, EWalletProvider, BankProvider, Voucher, OrderSuccessMeta } from '../types';
-import { AVAILABLE_VOUCHERS } from '../data/dataMock';
 import { ModalVoucher } from '../components/ModalVoucher';
 import { jalankanCheckoutDanPembayaran } from '../utils/pembayaranMidtrans';
+import apiClient from '../services/apiClient';
 
 interface KeranjangPembeliProps {
   cart: CartItem[];
@@ -25,7 +25,8 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
   onOpenStoreProfile,
   showToast
 }) => {
-  const [appliedVoucher, setAppliedVoucher] = useState<Voucher | null>(AVAILABLE_VOUCHERS[0]);
+  // Jangan memasang voucher mock secara otomatis; biarkan pembeli memilih voucher aktif dari DB
+  const [appliedVoucher, setAppliedVoucher] = useState<Voucher | null>(null);
   const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<PaymentMethod>('ewallet');
   const [selectedEWallet, setSelectedEWallet] = useState<EWalletProvider>('GoPay');
@@ -48,11 +49,12 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
       return Math.min(voucher.discountValue, shippingFee);
     }
     if (voucher.discountType === 'fixed') {
-      return Math.min(voucher.discountValue, sub);
+      return Math.min(Math.round(voucher.discountValue), sub);
     }
     if (voucher.discountType === 'percentage') {
       const raw = Math.round((sub * voucher.discountValue) / 100);
-      return voucher.maxDiscount ? Math.min(raw, voucher.maxDiscount) : raw;
+      const capped = voucher.maxDiscount ? Math.min(raw, voucher.maxDiscount) : raw;
+      return Math.min(capped, sub);
     }
     return 0;
   };
@@ -61,6 +63,14 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
   const totalPayment = cart.length > 0 ? Math.max(0, subtotal + shippingFee + serviceFee - discount) : 0;
 
   const updateQty = (id: string, delta: number) => {
+    const target = cart.find((x) => x.id === id);
+    if (target) {
+      const nextQty = Math.max(0, target.qty + delta);
+      apiClient.updateItemKeranjangByMenu(target.menuId || target.id, nextQty).catch((err) => {
+        console.warn('Gagal sync perubahan jumlah keranjang:', err);
+      });
+    }
+
     setCart((prev) =>
       prev
         .map((item) => (item.id === id ? { ...item, qty: item.qty + delta } : item))
@@ -70,6 +80,11 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
 
   const removeItem = (id: string) => {
     const item = cart.find((x) => x.id === id);
+    if (item) {
+      apiClient.updateItemKeranjangByMenu(item.menuId || item.id, 0).catch((err) => {
+        console.warn('Gagal menghapus item keranjang DB:', err);
+      });
+    }
     setCart((prev) => prev.filter((x) => x.id !== id));
     if (item) {
       showToast('Menu Dihapus', `${item.name} dikeluarkan dari keranjang pesanan.`);

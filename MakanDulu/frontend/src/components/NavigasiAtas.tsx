@@ -14,7 +14,6 @@ export interface HeaderProps {
   notifications?: NotifikasiItem[];
   unreadCount?: number;
   onMarkNotificationsRead?: () => void;
-  onLogout: () => void;
   onOpenPortalModal?: () => void;
   userProfile?: UserProfile | null;
   onOpenProfileModal?: () => void;
@@ -33,7 +32,6 @@ export const Header: React.FC<HeaderProps> = ({
   notifications = [],
   unreadCount = 0,
   onMarkNotificationsRead,
-  onLogout,
   onOpenPortalModal,
   userProfile,
   onOpenProfileModal,
@@ -90,17 +88,6 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Profil Pengguna & Alat di Kanan */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Tombol Keluar / Ganti Role */}
-          <button
-            type="button"
-            onClick={onLogout}
-            title="Keluar / Ganti Peran Pengguna"
-            className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#ffdad6] text-[#ba1a1a] text-xs font-bold transition-all flex items-center gap-1.5 border border-[#dee8ff] shadow-2xs active:scale-95"
-          >
-            <span className="material-symbols-outlined text-base">logout</span>
-            <span className="hidden sm:inline">Keluar / Ganti Role</span>
-          </button>
-
           {/* Notifikasi Bell */}
           <div className="relative">
             <button
@@ -251,17 +238,6 @@ export const Header: React.FC<HeaderProps> = ({
                       <span className="material-symbols-outlined text-sm">arrow_forward</span>
                     </button>
                   )}
-
-                  <button
-                    onClick={() => {
-                      onLogout();
-                      setTampilkanMenuProfil(false);
-                    }}
-                    className="w-full text-left px-3 py-2 text-xs text-[#ba1a1a] hover:bg-[#ffdad6] rounded-lg transition-colors flex items-center gap-2 font-bold"
-                  >
-                    <span className="material-symbols-outlined text-sm">logout</span>
-                    <span>Keluar & Ganti Peran</span>
-                  </button>
                 </div>
               </div>
             )}

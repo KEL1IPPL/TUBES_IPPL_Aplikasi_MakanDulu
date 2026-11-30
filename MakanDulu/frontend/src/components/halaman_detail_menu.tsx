@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { MenuItem } from '../types';
-import apiClient from '../services/apiClient';
 
 interface HalamanDetailMenuProps {
   menu: MenuItem | null;
@@ -17,42 +16,18 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
   onClose,
   onAddToCart,
   isStoreOpen = true,
-  showToast,
 }) => {
   const [qty, setQty] = useState(1);
   const [cookingNotes, setCookingNotes] = useState('');
-  const [loading, setLoading] = useState(false);
 
   if (!isOpen || !menu) return null;
 
   /**
    * Flow 3 Sequence Diagram:
-   * 13. Pembeli: klik tambahkan ke keranjang
-   * 14. halaman_detail_menu -> katalog_controller: masukan item ke keranjang
-   * 15-18. cek stok item -> tersedia -> tambahkan item -> item ditambahkan
-   * 19. katalog_controller -> halaman_detail_menu: tampilkan pesan "Menu telah ditambahkan ke keranjang"
+   * Delegasikan penambahan & sinkronisasi ke handler keranjang utama agar tidak terjadi penulisan ganda ke DB.
    */
-  const handleAdd = async () => {
-    if (!menu.isAvailable || !isStoreOpen || loading) return;
-    setLoading(true);
-
-    try {
-      // 14. masukan item ke keranjang
-      const res = await apiClient.masukanItemKeKeranjang(menu.id, qty);
-
-      // 19. tampilkan pesan "Menu telah ditambahkan ke keranjang"
-      if (showToast) {
-        showToast('Berhasil Ditambahkan', res.message || 'Menu telah ditambahkan ke keranjang');
-      }
-    } catch (err: any) {
-      console.warn('Gagal sync ke keranjang katalog_controller:', err?.message);
-      if (showToast) {
-        showToast('Berhasil Ditambahkan', 'Menu telah ditambahkan ke keranjang');
-      }
-    } finally {
-      setLoading(false);
-    }
-
+  const handleAdd = () => {
+    if (!menu.isAvailable || !isStoreOpen) return;
     onAddToCart(menu, qty, cookingNotes.trim() || undefined);
     setQty(1);
     setCookingNotes('');

@@ -46,6 +46,10 @@ export const jalankanCheckoutDanPembayaran = async ({
     idPesanan,
     orderNumber,
     orderId,
+    totalBayar,
+    totalHargaItem,
+    totalDiskon,
+    biayaOngkir,
     statusPesanan,
     statusPembayaran,
     batasKonfirmasiAt,
@@ -53,22 +57,52 @@ export const jalankanCheckoutDanPembayaran = async ({
     redirectUrl,
   } = response.data;
 
+  const authoritativeTotal = typeof totalBayar === 'number' ? totalBayar : totalPayment;
   const formattedOrderNumber = orderNumber || `MKD-${String(idPesanan).padStart(5, '0')}`;
 
   // Jika metode COD: langsung teruskan ke penjual & masuk halaman status pesanan
   if (paymentMethod === 'cod') {
     onFinishUi();
-    onOrderSuccess(cart, totalPayment, paymentMethod, providerLabel, {
+    onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
       idPesanan,
       orderNumber: formattedOrderNumber,
       statusPesanan: statusPesanan || 'Menunggu Konfirmasi Penjual',
       statusPembayaran: statusPembayaran || 'Belum Dibayar (COD)',
       batasKonfirmasiAt: batasKonfirmasiAt || null,
       catatan: payload.catatan,
+      totalBayar: authoritativeTotal,
+      totalHargaItem,
+      totalDiskon,
+      biayaOngkir,
+      kodeVoucher: payload.kodeVoucher,
     });
     showToast(
       'Pesanan COD Berhasil Dibuat!',
       'Pesanan Anda telah dikirim ke penjual dan menunggu konfirmasi.'
+    );
+    return;
+  }
+
+  // Jika totalBayar === 0 (terpotong penuh oleh voucher) -> langsung terverifikasi tanpa Midtrans
+  if (authoritativeTotal === 0 || statusPembayaran === 'Pembayaran Berhasil') {
+    onFinishUi();
+    onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
+      idPesanan,
+      orderNumber: formattedOrderNumber,
+      midtransOrderId: orderId,
+      statusPesanan: statusPesanan || 'Menunggu Konfirmasi Penjual',
+      statusPembayaran: 'Pembayaran Berhasil',
+      batasKonfirmasiAt: batasKonfirmasiAt || null,
+      catatan: payload.catatan,
+      totalBayar: authoritativeTotal,
+      totalHargaItem,
+      totalDiskon,
+      biayaOngkir,
+      kodeVoucher: payload.kodeVoucher,
+    });
+    showToast(
+      'Pesanan Berhasil Dibuat!',
+      'Pesanan terverifikasi dan telah diteruskan ke penjual untuk segera dikonfirmasi.'
     );
     return;
   }
@@ -90,7 +124,7 @@ export const jalankanCheckoutDanPembayaran = async ({
         }
 
         onFinishUi();
-        onOrderSuccess(cart, totalPayment, paymentMethod, providerLabel, {
+        onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
           idPesanan,
           orderNumber: formattedOrderNumber,
           midtransOrderId: orderId,
@@ -99,6 +133,11 @@ export const jalankanCheckoutDanPembayaran = async ({
           batasKonfirmasiAt: finalBatas,
           snapToken,
           catatan: payload.catatan,
+          totalBayar: authoritativeTotal,
+          totalHargaItem,
+          totalDiskon,
+          biayaOngkir,
+          kodeVoucher: payload.kodeVoucher,
         });
         showToast(
           'Pembayaran Berhasil!',
@@ -108,7 +147,7 @@ export const jalankanCheckoutDanPembayaran = async ({
 
       onPending: () => {
         onFinishUi();
-        onOrderSuccess(cart, totalPayment, paymentMethod, providerLabel, {
+        onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
           idPesanan,
           orderNumber: formattedOrderNumber,
           midtransOrderId: orderId,
@@ -116,6 +155,11 @@ export const jalankanCheckoutDanPembayaran = async ({
           statusPembayaran: 'Menunggu Pembayaran',
           snapToken,
           catatan: payload.catatan,
+          totalBayar: authoritativeTotal,
+          totalHargaItem,
+          totalDiskon,
+          biayaOngkir,
+          kodeVoucher: payload.kodeVoucher,
         });
         showToast(
           'Menunggu Pembayaran',
@@ -139,7 +183,7 @@ export const jalankanCheckoutDanPembayaran = async ({
           const d = statusRes?.data;
           if (d && d.statusPembayaran === 'Pembayaran Berhasil') {
             onFinishUi();
-            onOrderSuccess(cart, totalPayment, paymentMethod, providerLabel, {
+            onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
               idPesanan,
               orderNumber: formattedOrderNumber,
               midtransOrderId: orderId,
@@ -148,6 +192,11 @@ export const jalankanCheckoutDanPembayaran = async ({
               batasKonfirmasiAt: d.batasKonfirmasiAt || null,
               snapToken,
               catatan: payload.catatan,
+              totalBayar: authoritativeTotal,
+              totalHargaItem,
+              totalDiskon,
+              biayaOngkir,
+              kodeVoucher: payload.kodeVoucher,
             });
             showToast(
               'Pembayaran Berhasil Diverifikasi!',
@@ -160,7 +209,7 @@ export const jalankanCheckoutDanPembayaran = async ({
         }
 
         onFinishUi();
-        onOrderSuccess(cart, totalPayment, paymentMethod, providerLabel, {
+        onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
           idPesanan,
           orderNumber: formattedOrderNumber,
           midtransOrderId: orderId,
@@ -168,6 +217,11 @@ export const jalankanCheckoutDanPembayaran = async ({
           statusPembayaran: 'Menunggu Pembayaran',
           snapToken,
           catatan: payload.catatan,
+          totalBayar: authoritativeTotal,
+          totalHargaItem,
+          totalDiskon,
+          biayaOngkir,
+          kodeVoucher: payload.kodeVoucher,
         });
         showToast(
           'Pembayaran Belum Selesai',

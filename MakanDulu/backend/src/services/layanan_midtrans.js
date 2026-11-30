@@ -52,11 +52,17 @@ const buatTransaksiSnap = async ({
 
   if (itemDetails.length > 0) {
     parameter.item_details = itemDetails.map((item) => ({
-      id: String(item.id || item.idMenu || 'item'),
-      price: Math.round(item.price || item.hargaSatuan || 0),
-      quantity: Math.max(1, Number(item.qty || item.jumlah || 1)),
+      id: String(item.id || item.idMenu || 'item').substring(0, 50),
+      price: Math.round(Number(item.price ?? item.hargaSatuan ?? 0)),
+      quantity: Math.max(1, Math.round(Number(item.quantity ?? item.qty ?? item.jumlah ?? 1))),
       name: String(item.name || item.namaMenu || 'Hidangan').substring(0, 50),
     }));
+
+    // Pastikan transaction_details.gross_amount selalu sama persis dengan jumlah item_details
+    parameter.transaction_details.gross_amount = parameter.item_details.reduce(
+      (sum, item) => sum + item.price * item.quantity,
+      0
+    );
   }
 
   const res = await snap.createTransaction(parameter);

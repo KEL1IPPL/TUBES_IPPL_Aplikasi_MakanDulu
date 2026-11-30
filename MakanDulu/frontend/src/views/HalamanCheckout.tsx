@@ -79,7 +79,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   };
 
   const [filterKategoriAktif, setFilterKategoriAktif] = useState('all');
-  const [statusKuponDiterapkan, setStatusKuponDiterapkan] = useState(false);
   const [metodePembayaranDipilih, setMetodePembayaranDipilih] = useState<PaymentMethod>('ewallet');
   const [ewalletDipilih, setEwalletDipilih] = useState<EWalletProvider>('GoPay');
   const [bankDipilih, setBankDipilih] = useState<BankProvider>('Bank BCA');
@@ -107,14 +106,21 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   const biayaOngkir = 10000;
   const biayaLayanan = 2000;
 
-  // Perhitungan total belanja
+  // Perhitungan total belanja (konsisten dengan backend buatPesanan)
   const subtotalHargaMenu = cart.reduce((total, item) => total + item.price * item.qty, 0);
   const totalJumlahItem = cart.reduce((total, item) => total + item.qty, 0);
-  const potonganDiskonKupon = statusKuponDiterapkan ? Math.round(subtotalHargaMenu * 0.35) : 0;
-  const totalPembayaran = cart.length > 0 ? Math.max(0, subtotalHargaMenu + biayaOngkir + biayaLayanan - potonganDiskonKupon) : 0;
+  const totalPembayaran = cart.length > 0 ? Math.max(0, subtotalHargaMenu + biayaOngkir + biayaLayanan) : 0;
 
-  // Perubahan kuantitas menu
+  // Perubahan kuantitas menu (tersinkron ke ItemKeranjang DB)
   const ubahJumlahMenu = (id: string, selisih: number) => {
+    const target = cart.find((x) => x.id === id);
+    if (target) {
+      const jumlahBaru = Math.max(0, target.qty + selisih);
+      apiClient.updateItemKeranjangByMenu(target.menuId || target.id, jumlahBaru).catch((err) => {
+        console.warn('Gagal sync perubahan jumlah keranjang:', err);
+      });
+    }
+
     setCart((sebelumnya) => {
       return sebelumnya
         .map((item) => {
@@ -130,6 +136,11 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
 
   const hapusMenuDariKeranjang = (id: string) => {
     const itemDihapus = cart.find((x) => x.id === id);
+    if (itemDihapus) {
+      apiClient.updateItemKeranjangByMenu(itemDihapus.menuId || itemDihapus.id, 0).catch((err) => {
+        console.warn('Gagal menghapus item dari keranjang DB:', err);
+      });
+    }
     setCart((sebelumnya) => sebelumnya.filter((x) => x.id !== id));
     if (itemDihapus) {
       showToast('Menu Dihapus', `${itemDihapus.name} dikeluarkan dari keranjang pesanan.`);
@@ -171,17 +182,25 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
 
   // Fungsi internal menambahkan item ke keranjang
   const eksekusiTambahMenu = (menu: MenuItem, timpaKeranjang = false, qty = 1, notes?: string) => {
-    // Sinkronkan ke database Keranjang & ItemKeranjang
-    apiClient.masukanItemKeKeranjang(menu.id, qty).catch((err) => {
-      console.warn('Gagal sync menu ke database keranjang:', err);
-    });
+    // Sinkronkan ke database Keranjang & ItemKeranjang (kosongkan dulu jika mengganti resto)
+    const syncDb = async () => {
+      try {
+        if (timpaKeranjang) {
+          await apiClient.kosongkanKeranjang();
+        }
+        await apiClient.masukanItemKeKeranjang(menu.id, qty);
+      } catch (err) {
+        console.warn('Gagal sync menu ke database keranjang:', err);
+      }
+    };
+    syncDb();
 
     setCart((sebelumnya) => {
       const daftarDasar = timpaKeranjang ? [] : sebelumnya;
       const sudahAda = daftarDasar.find((x) => x.menuId === menu.id || x.name === menu.name);
       if (sudahAda) {
         return daftarDasar.map((x) =>
-          x.id === sudahAda.id ? { ...x, qty: x.qty + qty, sublabel: notes || x.sublabel } : x
+          x.id === sudahAda.id ? { ...x, price: menu.price, qty: x.qty + qty, sublabel: notes || x.sublabel } : x
         );
       }
       return [
@@ -194,6 +213,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
           qty: qty,
           sublabel: notes || menu.modifier || 'Rasa Autentik Gurih',
           restaurant: menu.restaurant,
+          stok: menu.stok,
           isAvailable: menu.isAvailable,
         }
       ];
@@ -235,16 +255,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
       eksekusiTambahMenu(modalGantiToko.menuBaru, true);
       showToast('Resto Diganti', `Keranjang diperbarui dengan menu dari ${modalGantiToko.tokoBaru}.`);
       setModalGantiToko(null);
-    }
-  };
-
-  const alihkanStatusKupon = () => {
-    const statusBaru = !statusKuponDiterapkan;
-    setStatusKuponDiterapkan(statusBaru);
-    if (statusBaru) {
-      showToast('Kupon Berhasil Diterapkan!', 'Diskon 35% SELERA35PEDAS memotong tagihan menu.');
-    } else {
-      showToast('Kupon Dilepas', 'Potongan diskon 35% dibatalkan.');
     }
   };
 
@@ -290,7 +300,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
             qty: c.qty,
           })),
           alamatPengantaran: `${currentAddress.street}, ${currentAddress.details}`,
-          kodeVoucher: statusKuponDiterapkan ? 'SELERA35PEDAS' : undefined,
           metodePembayaran: metodePembayaranDipilih === 'cod' ? 'COD' : namaPenyedia,
           ongkir: biayaOngkir + biayaLayanan,
         },
@@ -786,11 +795,25 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
 
             {/* Total Pembayaran & Tombol Lanjut */}
             {cart.length > 0 && (
-              <div className="pt-3 border-t border-[#dee8ff] flex flex-col gap-2.5 shrink-0">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-[#5a4138]">Total Tagihan Menu:</span>
+              <div className="pt-3 border-t border-[#dee8ff] flex flex-col gap-2 shrink-0">
+                <div className="space-y-1 text-[11px] text-[#5a4138]">
+                  <div className="flex justify-between">
+                    <span>Subtotal Menu:</span>
+                    <span className="font-bold text-[#111c2d]">
+                      Rp {subtotalHargaMenu.toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Ongkos Kirim & Layanan:</span>
+                    <span className="font-bold text-[#111c2d]">
+                      Rp {(biayaOngkir + biayaLayanan).toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex justify-between items-center text-xs pt-1.5 border-t border-[#f0f3ff]">
+                  <span className="font-bold text-[#111c2d]">Total Bayar:</span>
                   <span className="font-extrabold text-sm text-[#cc4900]">
-                    Rp {subtotalHargaMenu.toLocaleString('id-ID')}
+                    Rp {totalPembayaran.toLocaleString('id-ID')}
                   </span>
                 </div>
 

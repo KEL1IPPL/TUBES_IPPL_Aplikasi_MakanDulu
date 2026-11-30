@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Voucher } from '../types';
-import { AVAILABLE_VOUCHERS } from '../data/dataMock';
+import apiClient from '../services/apiClient';
 
 interface VoucherModalProps {
   isOpen: boolean;
@@ -21,6 +21,35 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
 }) => {
   const [customCode, setCustomCode] = useState('');
   const [tempSelected, setTempSelected] = useState<Voucher | null>(selectedVoucher);
+  const [daftarVoucher, setDaftarVoucher] = useState<Voucher[]>([]);
+  const [sedangMemuat, setSedangMemuat] = useState(false);
+
+  useEffect(() => {
+    setTempSelected(selectedVoucher);
+  }, [selectedVoucher, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let aktif = true;
+    setSedangMemuat(true);
+    apiClient
+      .getVoucherAktif()
+      .then((res) => {
+        if (aktif && res.success && Array.isArray(res.data)) {
+          setDaftarVoucher(res.data);
+        }
+      })
+      .catch((err) => {
+        console.warn('[ModalVoucher] Gagal memuat voucher dari DB:', err);
+      })
+      .finally(() => {
+        if (aktif) setSedangMemuat(false);
+      });
+
+    return () => {
+      aktif = false;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -32,7 +61,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
       return;
     }
 
-    const matched = AVAILABLE_VOUCHERS.find(
+    const matched = daftarVoucher.find(
       (v) => v.code.toUpperCase() === cleanCode
     );
 
@@ -52,7 +81,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
     } else {
       showToast(
         'Voucher Tidak Ditemukan',
-        `Kode voucher '${cleanCode}' tidak valid atau sudah kadaluarsa. Coba pilih voucher yang tersedia di bawah.`,
+        `Kode voucher '${cleanCode}' tidak valid, kuota habis, atau sudah kedaluwarsa. Pilih voucher aktif yang tersedia di bawah.`,
         true
       );
     }
@@ -63,11 +92,12 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
       return voucher.discountValue;
     }
     if (voucher.discountType === 'fixed') {
-      return Math.min(voucher.discountValue, subtotal);
+      return Math.min(Math.round(voucher.discountValue), subtotal);
     }
     if (voucher.discountType === 'percentage') {
       const calculated = Math.round((subtotal * voucher.discountValue) / 100);
-      return voucher.maxDiscount ? Math.min(calculated, voucher.maxDiscount) : calculated;
+      const capped = voucher.maxDiscount ? Math.min(calculated, voucher.maxDiscount) : calculated;
+      return Math.min(capped, subtotal);
     }
     return 0;
   };
@@ -126,7 +156,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
               type="text"
               value={customCode}
               onChange={(e) => setCustomCode(e.target.value)}
-              placeholder="Masukkan kode promo (contoh: MAKANHEMAT35)..."
+              placeholder="Masukkan kode promo (contoh: NASGORHEMAT)..."
               className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#f0f3ff] text-xs font-mono font-bold text-[#111c2d] border border-[#dee8ff] focus:bg-white focus:ring-2 focus:ring-[#a33900] outline-none uppercase placeholder:font-sans placeholder:normal-case placeholder:font-normal"
             />
           </div>
@@ -141,11 +171,20 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
         {/* Voucher List (Scrollable) */}
         <div className="mt-4 flex-1 overflow-y-auto space-y-3 pr-1">
           <div className="flex items-center justify-between text-xs text-[#5a4138] font-bold px-1">
-            <span>Voucher Tersedia ({AVAILABLE_VOUCHERS.length})</span>
+            <span>Voucher Aktif ({daftarVoucher.length})</span>
             <span>Total Belanja: Rp {subtotal.toLocaleString('id-ID')}</span>
           </div>
 
-          {AVAILABLE_VOUCHERS.map((voucher) => {
+          {sedangMemuat ? (
+            <div className="py-8 text-center text-xs text-[#5a4138] font-semibold">
+              Memuat voucher aktif dari server...
+            </div>
+          ) : daftarVoucher.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[#5a4138] bg-[#f9f9ff] rounded-2xl border border-[#dee8ff] p-4">
+              Saat ini belum ada voucher aktif yang tersedia.
+            </div>
+          ) : (
+            daftarVoucher.map((voucher) => {
             const isSelected = tempSelected?.id === voucher.id;
             const isEligible = subtotal >= voucher.minSpend;
             const discountPreview = calculateDiscountPreview(voucher);
@@ -224,7 +263,8 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
                 </div>
               </div>
             );
-          })}
+          })
+          )}
         </div>
 
         {/* Modal Footer Controls */}

@@ -15,7 +15,6 @@ import {
 } from './types/tipeData';
 import {
   INITIAL_MENU_ITEMS,
-  INITIAL_CART,
   DEFAULT_DELIVERY_ADDRESS,
   POD_PHOTO_URL,
   STORE_PROFILES
@@ -118,7 +117,7 @@ export default function AplikasiUtama() {
   const [daftarToko, setDaftarToko] = useState<StoreProfile[]>([]);
   const [daftarRekomendasi, setDaftarRekomendasi] = useState<MenuItem[]>([]);
   const [keranjang, setKeranjang] = useState<CartItem[]>(() =>
-    muatDariPenyimpanan(KUNCI_STORAGE.KERANJANG, INITIAL_CART)
+    muatDariPenyimpanan(KUNCI_STORAGE.KERANJANG, [])
   );
   const [alamatTujuanSaatIni, setAlamatTujuanSaatIni] = useState<DeliveryAddress>(() =>
     muatDariPenyimpanan(KUNCI_STORAGE.ALAMAT, DEFAULT_DELIVERY_ADDRESS)
@@ -189,7 +188,25 @@ useEffect(() => {
       .then((response) => {
         if (response.success && response.data) {
           if (response.data.menus && response.data.menus.length > 0) {
-            setDaftarMenu(response.data.menus);
+            const menusLive = response.data.menus;
+            setDaftarMenu(menusLive);
+            // Sinkronkan harga & ketersediaan item keranjang lokal terhadap katalog DB terkini
+            setKeranjang((prev) =>
+              prev.map((cartItem) => {
+                const live = menusLive.find(
+                  (m: MenuItem) => m.id === cartItem.menuId || m.name === cartItem.name
+                );
+                return live
+                  ? {
+                      ...cartItem,
+                      price: live.price,
+                      name: live.name,
+                      stok: live.stok,
+                      isAvailable: live.isAvailable,
+                    }
+                  : cartItem;
+              })
+            );
           }
           if (response.data.rekomendasi && response.data.rekomendasi.length > 0) {
             setDaftarRekomendasi(response.data.rekomendasi);
@@ -219,15 +236,16 @@ useEffect(() => {
     apiClient
       .getKeranjang(profilPengguna?.id)
       .then((res) => {
-        if (res.success && res.data && res.data.items && res.data.items.length > 0) {
+        if (res.success && res.data && Array.isArray(res.data.items)) {
           const cartFromDb = res.data.items.map((it) => ({
             id: `cart-db-${it.idItemKeranjang}`,
             menuId: `menu-${it.idMenu}`,
             name: it.name,
-            price: it.price,
+            price: Number(it.price),
             qty: it.qty,
             sublabel: 'Rasa Autentik Gurih',
             restaurant: it.restaurant || 'Resto Bebek Juara',
+            stok: it.stok,
             isAvailable: it.isAvailable !== false,
           }));
           setKeranjang(cartFromDb);
@@ -255,25 +273,34 @@ useEffect(() => {
             String(d.metodePembayaran || '').toUpperCase().includes('COD') &&
             !String(d.metodePembayaran || '').toUpperCase().includes('NON-COD');
 
+          const mappedItems: CartItem[] = (d.items || []).map((it: any) => ({
+            id: `c-${it.idDetailPesanan}`,
+            menuId: `menu-${it.idMenu}`,
+            name: it.namaMenu,
+            price: Number(it.hargaSatuan),
+            qty: it.jumlah,
+            sublabel: it.modifier || 'Rasa Autentik',
+            restaurant: d.namaToko || 'Mitra MakanDulu',
+          }));
+          const itemsSubtotal = mappedItems.reduce((sum, it) => sum + it.price * it.qty, 0);
+          const totalBayarDb = Number(d.totalBayar ?? d.totalHarga ?? 0);
+          const diskonDb = Number(d.totalDiskon || 0);
+          const biayaTambahan = Math.max(0, totalBayarDb + diskonDb - itemsSubtotal);
+          const serviceFeeDb = biayaTambahan >= 2000 ? 2000 : 0;
+          const shippingFeeDb = Math.max(0, biayaTambahan - serviceFeeDb);
+
           setPesananSaatIni({
             id: `ord-${d.idPesanan}`,
             idPesanan: d.idPesanan,
             orderNumber: d.orderNumber || `MKD-${String(d.idPesanan).padStart(5, '0')}`,
             midtransOrderId: d.midtransOrderId,
-            items: (d.items || []).map((it: any) => ({
-              id: `c-${it.idDetailPesanan}`,
-              menuId: `menu-${it.idMenu}`,
-              name: it.namaMenu,
-              price: Number(it.hargaSatuan),
-              qty: it.jumlah,
-              sublabel: it.modifier || 'Rasa Autentik',
-              restaurant: d.namaToko || 'Mitra MakanDulu',
-            })),
-            subtotal: Number(d.totalHarga || 0),
-            shippingFee: 10000,
-            serviceFee: 2000,
-            discount: Number(d.totalDiskon || 0),
-            total: Number(d.totalHarga || 0),
+            items: mappedItems,
+            subtotal: itemsSubtotal,
+            shippingFee: shippingFeeDb,
+            serviceFee: serviceFeeDb,
+            discount: diskonDb,
+            total: totalBayarDb,
+            kodeVoucher: d.kodeVoucher || null,
             paymentMethod: isCodOrder ? 'cod' : 'ewallet',
             selectedProvider: d.metodePembayaran || 'Midtrans',
             statusPembayaran: d.statusPembayaran,
@@ -337,8 +364,6 @@ useEffect(() => {
     };
 
     cekNotifikasi();
-    const interval = setInterval(cekNotifikasi, 5000);
-    return () => clearInterval(interval);
   }, [tahapAplikasi, peranPengguna, profilPengguna?.id]);
 
   useEffect(() => {
@@ -514,7 +539,7 @@ useEffect(() => {
     localStorage.removeItem('makandulu_token');
     localStorage.removeItem(KUNCI_STORAGE.PROFIL);
     setDaftarMenu(INITIAL_MENU_ITEMS);
-    setKeranjang(INITIAL_CART);
+    setKeranjang([]);
     setAlamatTujuanSaatIni(DEFAULT_DELIVERY_ADDRESS);
     setPesananSaatIni(null);
     setStatusTokoBuka(true);
@@ -538,6 +563,13 @@ useEffect(() => {
     else if (statusRaw.includes('sedang disiapkan') || statusRaw.includes('disiapkan')) initialStatus = 'dimasak';
     else if (statusRaw.includes('batal')) initialStatus = 'auto_batal_10mnt';
 
+    const itemsSubtotal = meta?.totalHargaItem ?? itemBelanja.reduce((acc, i) => acc + i.price * i.qty, 0);
+    const totalOngkir = meta?.biayaOngkir ?? 12000;
+    const serviceFeeVal = totalOngkir >= 2000 ? 2000 : 0;
+    const shippingFeeVal = Math.max(0, totalOngkir - serviceFeeVal);
+    const discountVal = meta?.totalDiskon ?? 0;
+    const totalFinal = meta?.totalBayar ?? totalTagihan;
+
     const pesananBaru: OrderRecord = {
       id: meta?.idPesanan ? `ord-${meta.idPesanan}` : `order-${Date.now()}`,
       idPesanan: meta?.idPesanan,
@@ -545,11 +577,12 @@ useEffect(() => {
       midtransOrderId: meta?.midtransOrderId,
       snapToken: meta?.snapToken,
       items: itemBelanja,
-      subtotal: itemBelanja.reduce((acc, i) => acc + i.price * i.qty, 0),
-      shippingFee: 10000,
-      serviceFee: 2000,
-      discount: itemBelanja.reduce((acc, i) => acc + i.price * i.qty, 0) > 60000 ? 15000 : 0,
-      total: totalTagihan,
+      subtotal: itemsSubtotal,
+      shippingFee: shippingFeeVal,
+      serviceFee: serviceFeeVal,
+      discount: discountVal,
+      total: totalFinal,
+      kodeVoucher: meta?.kodeVoucher || null,
       paymentMethod: metodeBayar,
       selectedProvider: namaPenyedia || 'GoPay',
       statusPembayaran: meta?.statusPembayaran,
@@ -582,6 +615,7 @@ useEffect(() => {
     setPeranPengguna(null);
     setTahapAplikasi('select_role');
     setPesananSaatIni(null);
+    setKeranjang([]);
     setNamaTokoDilihat(null);
     tampilkanToast('Sesi Berakhir', 'Silakan pilih peran Pembeli atau Penjual untuk melanjutkan.');
   };
@@ -706,7 +740,6 @@ useEffect(() => {
           setUnreadNotifCount(0);
           setDaftarNotifikasi((prev) => prev.map((n) => ({ ...n, sudahDibaca: true })));
         }}
-        onLogout={tanganiKeluarKeLanding}
         onOpenPortalModal={() => {
           setTahapAplikasi('auth');
         }}
@@ -818,15 +851,29 @@ useEffect(() => {
                 }}
                 onReorder={(order) => {
                   if (order.items && order.items.length > 0) {
-                    const newCartItems: CartItem[] = order.items.map((it: any) => ({
-                      id: it.id || `c-${Date.now()}-${Math.random()}`,
-                      menuId: it.menuId || `menu-${it.idMenu || 1}`,
-                      name: it.name,
-                      price: it.price,
-                      qty: it.qty || 1,
-                      sublabel: it.sublabel,
-                      restaurant: it.restaurant || order.restaurant || 'Mitra Kuliner'
-                    }));
+                    const newCartItems: CartItem[] = order.items.map((it: any) => {
+                      const menuIdStr = it.menuId || `menu-${it.idMenu || 1}`;
+                      const live = daftarMenu.find((m) => m.id === menuIdStr || m.name === it.name);
+                      return {
+                        id: it.id || `c-${Date.now()}-${Math.random()}`,
+                        menuId: live?.id || menuIdStr,
+                        name: live?.name || it.name,
+                        price: live?.price ?? it.price,
+                        qty: it.qty || 1,
+                        sublabel: it.sublabel || live?.modifier || 'Rasa Autentik Gurih',
+                        restaurant: live?.restaurant || it.restaurant || order.restaurant || 'Mitra Kuliner',
+                        stok: live?.stok,
+                        isAvailable: live ? live.isAvailable : true,
+                      };
+                    });
+                    apiClient
+                      .kosongkanKeranjang()
+                      .then(() =>
+                        Promise.all(
+                          newCartItems.map((ci) => apiClient.masukanItemKeKeranjang(ci.menuId, ci.qty))
+                        )
+                      )
+                      .catch((err) => console.warn('Gagal sync reorder ke keranjang DB:', err));
                     setKeranjang(newCartItems);
                     setTabAktifPembeli('keranjang');
                     tampilkanToast(
@@ -836,16 +883,6 @@ useEffect(() => {
                   }
                 }}
                 showToast={tampilkanToast}
-                onReviewSubmitted={(_rekapRating) => {
-                  // Muat ulang katalog agar rating toko & menu terupdate seketika di halaman katalog
-                  apiClient.getKatalog().then((res) => {
-                    if (res.success && res.data) {
-                      if (Array.isArray(res.data.menus)) setDaftarMenu(res.data.menus);
-                      if (Array.isArray(res.data.tokoList)) setDaftarToko(res.data.tokoList);
-                      if (Array.isArray(res.data.rekomendasi)) setDaftarRekomendasi(res.data.rekomendasi);
-                    }
-                  }).catch(() => {});
-                }}
               />
             )}
           </>

@@ -28,6 +28,8 @@ export interface MenuItem {
 
 export interface Voucher {
   id: string;
+  idVoucher?: number;
+  idPenjual?: number;
   code: string;
   title: string;
   description: string;
@@ -38,6 +40,7 @@ export interface Voucher {
   expiryDate: string;
   tag: string;
   storeExclusive?: string;
+  kuota?: number;
   isActive?: boolean;
 }
 
@@ -67,6 +70,7 @@ export interface CartItem {
   qty: number;
   sublabel: string;
   restaurant: string;
+  stok?: number;
   isAvailable?: boolean;
 }
 
@@ -106,6 +110,11 @@ export interface OrderSuccessMeta {
   snapToken?: string | null;
   batasKonfirmasiAt?: string | null;
   catatan?: string;
+  totalBayar?: number;
+  totalHargaItem?: number;
+  totalDiskon?: number;
+  biayaOngkir?: number;
+  kodeVoucher?: string;
 }
 
 export interface NotifikasiItem {
@@ -132,6 +141,7 @@ export interface OrderRecord {
   serviceFee: number;
   discount: number;
   total: number;
+  kodeVoucher?: string | null;
   paymentMethod: PaymentMethod;
   selectedProvider?: string;
   statusPembayaran?: string;

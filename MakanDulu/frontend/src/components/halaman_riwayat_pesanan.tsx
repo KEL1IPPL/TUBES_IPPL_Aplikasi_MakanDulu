@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { OrderRecord } from '../types';
 import FormUlasan from './form_ulasan';
-import apiClient, { RiwayatPesananItem } from '../services/apiClient';
+import apiClient from '../services/apiClient';
 
 export interface HalamanRiwayatPesananProps {
   orderHistory?: OrderRecord[];
@@ -21,30 +21,32 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
   const [daftarRiwayat, setDaftarRiwayat] = useState<any[]>([]);
   const [sedangMemuat, setSedangMemuat] = useState(true);
   const [filterAktif, setFilterAktif] = useState<'semua' | 'selesai' | 'proses'>('semua');
+  const orderHistoryRef = useRef(orderHistory);
+  orderHistoryRef.current = orderHistory;
 
   // State Modal Formulir Ulasan (Langkah 2 Skenario: Menampilkan formulir pemberian rating dan ulasan)
   const [pesananDiulas, setPesananDiulas] = useState<any | null>(null);
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
-  // Ambil data riwayat pesanan dari database (Control Object: pemesanan_controller -> getRiwayatPesanan)
+  // Ambil data riwayat pesanan dari database hanya saat halaman dimuat / di-refresh
   const muatRiwayatDariDb = useCallback(async () => {
     setSedangMemuat(true);
     try {
       const res = await apiClient.getRiwayatPesanan();
       if (res.success && Array.isArray(res.data) && res.data.length > 0) {
         setDaftarRiwayat(res.data);
-      } else if (orderHistory.length > 0) {
-        setDaftarRiwayat(orderHistory);
+      } else if (orderHistoryRef.current.length > 0) {
+        setDaftarRiwayat(orderHistoryRef.current);
       }
     } catch (err) {
       console.warn('[HalamanRiwayatPesanan] Gagal memuat dari API, menggunakan data lokal:', err);
-      if (orderHistory.length > 0) {
-        setDaftarRiwayat(orderHistory);
+      if (orderHistoryRef.current.length > 0) {
+        setDaftarRiwayat(orderHistoryRef.current);
       }
     } finally {
       setSedangMemuat(false);
     }
-  }, [orderHistory]);
+  }, []);
 
   useEffect(() => {
     muatRiwayatDariDb();
@@ -133,43 +135,7 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
   });
 
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-6 px-4 pb-16">
-      {/* Header Halaman Riwayat Pesanan */}
-      <div className="bg-white rounded-3xl p-6 border border-[#dee8ff] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-[#ffdbce] text-[#a33900] flex items-center justify-center font-bold shadow-xs">
-            <span className="material-symbols-outlined text-2xl">history</span>
-          </div>
-          <div>
-            <h1 className="text-xl font-black text-[#111c2d]">Riwayat Transaksi & Ulasan</h1>
-            <p className="text-xs text-[#5a4138]">
-              Daftar pesanan sebelumnya, status transaksi, dan penilaian kuliner
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={muatRiwayatDariDb}
-            title="Muat Ulang Riwayat"
-            className="p-2 rounded-xl border border-[#dee8ff] text-[#5a4138] hover:bg-[#f0f3ff] transition-colors"
-          >
-            <span className={`material-symbols-outlined text-lg ${sedangMemuat ? 'animate-spin' : ''}`}>
-              refresh
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={onBackToCatalog}
-            className="px-4 py-2 rounded-xl bg-[#a33900] hover:bg-[#cc4900] text-white text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5"
-          >
-            <span className="material-symbols-outlined text-base">restaurant_menu</span>
-            <span>Pesan Lagi</span>
-          </button>
-        </div>
-      </div>
-
+    <div className="w-full max-w-4xl mx-auto space-y-6 px-4 pt-6 pb-16">
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 border-b border-[#dee8ff] pb-2">
         <button
@@ -341,6 +307,46 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
                     )}
                   </div>
                 )}
+
+                {/* Rincian Biaya Pesanan */}
+                {(() => {
+                  const itemSubtotal =
+                    typeof ord.subtotal === 'number' && ord.subtotal > 0
+                      ? ord.subtotal
+                      : (ord.items || []).reduce(
+                          (s: number, it: any) => s + Number(it.subtotal ?? (it.price || 0) * (it.qty || 1)),
+                          0
+                        );
+                  const ongkir = Number(ord.shippingFee ?? 10000);
+                  const layanan = Number(ord.serviceFee ?? 2000);
+                  const diskon = Number(ord.discount ?? 0);
+                  return (
+                    <div className="bg-[#f9f9ff] rounded-2xl p-3 border border-[#dee8ff]/60 space-y-1 text-[11px] text-[#5a4138]">
+                      <div className="flex justify-between">
+                        <span>Subtotal Menu</span>
+                        <span className="font-bold text-[#111c2d]">Rp {itemSubtotal.toLocaleString('id-ID')}</span>
+                      </div>
+                      {ongkir > 0 && (
+                        <div className="flex justify-between">
+                          <span>Ongkos Kirim</span>
+                          <span className="font-bold text-[#111c2d]">Rp {ongkir.toLocaleString('id-ID')}</span>
+                        </div>
+                      )}
+                      {layanan > 0 && (
+                        <div className="flex justify-between">
+                          <span>Biaya Layanan</span>
+                          <span className="font-bold text-[#111c2d]">Rp {layanan.toLocaleString('id-ID')}</span>
+                        </div>
+                      )}
+                      {diskon > 0 && (
+                        <div className="flex justify-between text-[#006c49] font-bold">
+                          <span>Diskon Voucher{ord.kodeVoucher ? ` (${ord.kodeVoucher})` : ''}</span>
+                          <span>- Rp {diskon.toLocaleString('id-ID')}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Footer Kartu Pesanan: Total & Tombol Aksi */}
                 <div className="pt-3 border-t border-[#dee8ff] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">

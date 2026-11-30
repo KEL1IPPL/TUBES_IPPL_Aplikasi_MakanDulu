@@ -53,17 +53,14 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
     }
   }, [userProfile?.id]);
 
-  // Sinkronisasi berkala tiap 4 detik agar pesanan Non-COD yang baru selesai dibayar langsung masuk
+  // Muat daftar pesanan sekali saat halaman dibuka / di-refresh
   useEffect(() => {
     muatPesanan(true);
-    const poll = setInterval(() => muatPesanan(false), 4000);
-    return () => clearInterval(poll);
   }, [muatPesanan]);
 
-  // Countdown hitung mundur 10 menit tersinkronisasi dengan batasKonfirmasiAt database
+  // Countdown hitung mundur 10 menit tersinkronisasi dengan batasKonfirmasiAt database (tanpa auto-refresh)
   useEffect(() => {
     const timer = setInterval(() => {
-      let adaYangHabis = false;
       setOrders((prev) =>
         prev.map((order) => {
           if (mapStatusUi(order.statusPesanan) === 'menunggu') {
@@ -71,20 +68,14 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
               ? Math.max(0, Math.floor((new Date(order.batasKonfirmasiAt).getTime() - Date.now()) / 1000))
               : Math.max(0, order.remainingSeconds - 1);
 
-            if (nextSecs <= 0 && order.remainingSeconds > 0) {
-              adaYangHabis = true;
-            }
             return { ...order, remainingSeconds: nextSecs };
           }
           return order;
         })
       );
-      if (adaYangHabis) {
-        muatPesanan(false);
-      }
     }, 1000);
     return () => clearInterval(timer);
-  }, [muatPesanan]);
+  }, []);
 
   const formatTimer = (secs: number) => {
     const m = Math.floor(secs / 60);

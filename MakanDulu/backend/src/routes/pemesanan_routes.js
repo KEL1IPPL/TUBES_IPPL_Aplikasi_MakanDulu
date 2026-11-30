@@ -7,6 +7,7 @@ const {
   getStatusPesanan,
   getRiwayatPesanan,
 } = require('../controller/pemesanan_controller');
+const { getVoucherAktif } = require('../controller/voucher_controller');
 const { autentikasiJWT } = require('../middleware/autentikasiJWT');
 
 // Helper middleware opsional jika token ada
@@ -20,6 +21,9 @@ const autentikasiOpsional = (req, res, next) => {
 
 // POST /api/pemesanan -> Buat pesanan & inisialisasi Midtrans Snap
 router.post('/', autentikasiOpsional, buatPesanan);
+
+// GET /api/pemesanan/vouchers -> Ambil daftar voucher aktif dari DB
+router.get('/vouchers', getVoucherAktif);
 
 // GET /api/pemesanan/riwayat -> Ambil riwayat pesanan pembeli
 router.get('/riwayat', autentikasiOpsional, getRiwayatPesanan);

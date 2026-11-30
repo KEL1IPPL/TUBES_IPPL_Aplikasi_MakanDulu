@@ -470,8 +470,8 @@ const getPesananAktifPembeli = async (req, res) => {
       `SELECT p.idPesanan, p.idPembeli, p.idPenjual, p.tanggalPemesanan, p.alamatPengantaran,
               p.catatan, p.statusPesanan, p.batasKonfirmasiAt,
               TIMESTAMPDIFF(SECOND, NOW(), p.batasKonfirmasiAt) AS sisaDetikDb,
-              p.dikonfirmasiAt, p.totalHarga, p.totalDiskon,
-              b.metodePembayaran, b.statusPembayaran, b.midtransOrderId,
+              p.dikonfirmasiAt, p.totalHarga, p.totalDiskon, p.kodeVoucher,
+              b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.midtransOrderId,
               penj.namaToko, penj.alamatToko
        FROM Pesanan p
        LEFT JOIN Pembayaran b ON p.idPesanan = b.idPesanan

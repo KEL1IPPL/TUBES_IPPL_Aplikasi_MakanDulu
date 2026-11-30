@@ -85,6 +85,8 @@ const aktifkanPesananSetelahPembayaran = async (idPesanan) => {
 // 1. BUAT PESANAN (Checkout & Inisialisasi Pembayaran Midtrans)
 const buatPesanan = async (req, res) => {
   const connection = await db.getConnection();
+  let transactionStarted = false;
+  let transactionCommitted = false;
   try {
     const idPembeliToken = req.user?.id;
     const {
@@ -178,8 +180,8 @@ const buatPesanan = async (req, res) => {
     const detailItems = items.map((it) => {
       const mId = typeof it.idMenu === 'number' ? it.idMenu : Number(String(it.idMenu || it.menuId || it.id).replace(/\D/g, ''));
       const menuDb = menuMap.get(mId);
-      const qty = Math.max(1, Number(it.qty || it.jumlah || 1));
-      const hargaSatuan = Number(menuDb.harga);
+      const qty = Math.max(1, Math.round(Number(it.qty || it.jumlah || 1)));
+      const hargaSatuan = Math.round(Number(menuDb.harga));
       const subtotal = hargaSatuan * qty;
       totalHargaItem += subtotal;
 
@@ -191,6 +193,10 @@ const buatPesanan = async (req, res) => {
         subtotal,
       };
     });
+
+    // Mulai transaksi database sebelum memperbarui kuota voucher & pesanan
+    await connection.beginTransaction();
+    transactionStarted = true;
 
     // --- LANGKAH 13 & 14: Validasi Voucher (Entity Voucher) ---
     let idVoucher = null;
@@ -213,7 +219,7 @@ const buatPesanan = async (req, res) => {
         if (v.jenisDiskon === 'Persentase') {
           totalDiskon = Math.round((totalHargaItem * Number(v.nilaiDiskon)) / 100);
         } else {
-          totalDiskon = Number(v.nilaiDiskon);
+          totalDiskon = Math.round(Number(v.nilaiDiskon));
         }
 
         // Diskon tidak boleh melebihi total belanja item
@@ -228,7 +234,7 @@ const buatPesanan = async (req, res) => {
     }
 
     // Total akhir yang harus dibayar pembeli (Item - Diskon + Ongkir)
-    const biayaOngkir = Number(ongkir) || 0;
+    const biayaOngkir = Math.max(0, Math.round(Number(ongkir) || 0));
     const totalBayar = Math.max(0, totalHargaItem - totalDiskon + biayaOngkir);
 
     // Tentukan status awal berdasarkan metode pembayaran:
@@ -237,9 +243,6 @@ const buatPesanan = async (req, res) => {
     const isCOD = isMetodeCOD(metodePembayaran);
     const statusAwalPesanan = isCOD ? 'Menunggu Konfirmasi Penjual' : 'Menunggu Pembayaran';
     const statusAwalPembayaran = isCOD ? 'Belum Dibayar (COD)' : 'Menunggu Pembayaran';
-
-    // Mulai transaksi database
-    await connection.beginTransaction();
 
     // --- LANGKAH 15 & 16: Simpan Pesanan (Entity Pesanan) ---
     const [pesananResult] = await connection.execute(
@@ -299,35 +302,14 @@ const buatPesanan = async (req, res) => {
       console.warn('[buatPesanan] Keranjang DB tidak ditemukan/sudah kosong:', cartErr.message);
     }
 
-    // Commit transaksi pesanan ke database
-    await connection.commit();
-
-    // Jika COD: langsung mulai timer 10 menit dan beri tahu penjual
-    let batasKonfirmasiAt = null;
-    if (isCOD) {
-      const [batasRows] = await db.execute(
-        `SELECT GREATEST(0, COALESCE(TIMESTAMPDIFF(SECOND, NOW(), batasKonfirmasiAt), 600)) AS sisaDetikDb
-         FROM Pesanan WHERE idPesanan = ?`,
-        [idPesanan]
-      );
-      const sisaDetik = Number(batasRows[0]?.sisaDetikDb ?? 600);
-      batasKonfirmasiAt = new Date(Date.now() + sisaDetik * 1000).toISOString();
-      timerController.start_timer(idPesanan, timerController.DURASI_KONFIRMASI_MS);
-      await layananNotifikasi.kirimNotifikasiPesananMasuk({
-        idPesanan,
-        idPenjual,
-        namaPembeli: pembeli.nama,
-        totalHarga: totalBayar,
-        metodePembayaran,
-        isLunas: false,
-      });
-    }
-
     // --- LANGKAH 25 & 26: Proses Pembayaran via Layanan Midtrans [eksternal] ---
+    // Inisialisasi Snap dilakukan sebelum commit agar gagal Midtrans tidak meninggalkan pesanan/keranjang menggantung
     let snapToken = null;
     let redirectUrl = null;
+    let statusPesananFinal = statusAwalPesanan;
+    let statusPembayaranFinal = statusAwalPembayaran;
 
-    if (!isCOD) {
+    if (!isCOD && totalBayar > 0) {
       try {
         const itemSnapDetails = detailItems.map((item) => ({
           id: `MENU-${item.idMenu}`,
@@ -350,7 +332,7 @@ const buatPesanan = async (req, res) => {
             id: 'ONGKIR',
             price: Math.round(biayaOngkir),
             quantity: 1,
-            name: 'Ongkos Kirim MakanDulu',
+            name: 'Ongkos Kirim & Layanan MakanDulu',
           });
         }
 
@@ -373,7 +355,48 @@ const buatPesanan = async (req, res) => {
         redirectUrl = midtransRes.redirect_url;
       } catch (midtransError) {
         console.error('[buatPesanan] Gagal inisialisasi Midtrans Snap:', midtransError.message);
+        if (transactionStarted) {
+          await connection.rollback();
+          transactionStarted = false;
+        }
+        return res.status(502).json({
+          success: false,
+          message: 'Gagal inisialisasi Midtrans Snap: ' + midtransError.message,
+        });
       }
+    }
+
+    // Commit transaksi pesanan ke database
+    await connection.commit();
+    transactionCommitted = true;
+
+    // Jika Non-COD namun totalBayar === 0 (100% terpotong voucher & ongkir 0), langsung aktifkan ke Penjual
+    let batasKonfirmasiAt = null;
+    if (!isCOD && totalBayar === 0) {
+      const aktif = await aktifkanPesananSetelahPembayaran(idPesanan);
+      statusPesananFinal = aktif?.statusPesanan || 'Menunggu Konfirmasi Penjual';
+      statusPembayaranFinal = 'Pembayaran Berhasil';
+      batasKonfirmasiAt = aktif?.batasKonfirmasiAt || null;
+    }
+
+    // Jika COD: langsung mulai timer 10 menit dan beri tahu penjual
+    if (isCOD) {
+      const [batasRows] = await db.execute(
+        `SELECT GREATEST(0, COALESCE(TIMESTAMPDIFF(SECOND, NOW(), batasKonfirmasiAt), 600)) AS sisaDetikDb
+         FROM Pesanan WHERE idPesanan = ?`,
+        [idPesanan]
+      );
+      const sisaDetik = Number(batasRows[0]?.sisaDetikDb ?? 600);
+      batasKonfirmasiAt = new Date(Date.now() + sisaDetik * 1000).toISOString();
+      timerController.start_timer(idPesanan, timerController.DURASI_KONFIRMASI_MS);
+      await layananNotifikasi.kirimNotifikasiPesananMasuk({
+        idPesanan,
+        idPenjual,
+        namaPembeli: pembeli.nama,
+        totalHarga: totalBayar,
+        metodePembayaran,
+        isLunas: false,
+      });
     }
 
     // --- LANGKAH 27: Menampilkan Halaman Pembayaran ---
@@ -381,6 +404,8 @@ const buatPesanan = async (req, res) => {
       success: true,
       message: isCOD
         ? 'Pesanan COD berhasil dibuat dan diteruskan ke penjual.'
+        : totalBayar === 0
+        ? 'Pesanan berhasil dibuat dan diteruskan ke penjual.'
         : 'Pesanan berhasil dibuat. Silakan selesaikan pembayaran via Midtrans agar pesanan diteruskan ke penjual.',
       data: {
         idPesanan,
@@ -392,15 +417,21 @@ const buatPesanan = async (req, res) => {
         totalDiskon,
         biayaOngkir,
         metodePembayaran,
-        statusPesanan: statusAwalPesanan,
-        statusPembayaran: statusAwalPembayaran,
+        statusPesanan: statusPesananFinal,
+        statusPembayaran: statusPembayaranFinal,
         batasKonfirmasiAt,
         snapToken,
         redirectUrl,
       },
     });
   } catch (error) {
-    await connection.rollback();
+    if (transactionStarted && !transactionCommitted) {
+      try {
+        await connection.rollback();
+      } catch {
+        // Abaikan error rollback sekunder
+      }
+    }
     console.error('[PemesananController.buatPesanan] Error:', error);
     return res.status(500).json({
       success: false,
@@ -704,11 +735,25 @@ const getRiwayatPesanan = async (req, res) => {
           ...it,
           restaurant: p.namaToko || 'Mitra MakanDulu',
         })),
-        subtotal: Math.max(0, Number(p.totalHarga) + Number(p.totalDiskon || 0) - 12000),
-        shippingFee: 10000,
-        serviceFee: 2000,
-        discount: Number(p.totalDiskon || 0),
-        total: Number(p.totalHarga),
+        ...(() => {
+          const itemsSubtotal = items.reduce(
+            (sum, it) => sum + Number(it.subtotal ?? it.price * it.qty),
+            0
+          );
+          const totalDiskonVal = Number(p.totalDiskon || 0);
+          const totalTagihan = Number(p.totalBayar ?? p.totalHarga ?? 0);
+          const biayaTambahan = Math.max(0, totalTagihan + totalDiskonVal - itemsSubtotal);
+          const serviceFeeVal = biayaTambahan >= 2000 ? 2000 : 0;
+          const shippingFeeVal = Math.max(0, biayaTambahan - serviceFeeVal);
+          return {
+            subtotal: itemsSubtotal,
+            shippingFee: shippingFeeVal,
+            serviceFee: serviceFeeVal,
+            discount: totalDiskonVal,
+            total: totalTagihan,
+          };
+        })(),
+        kodeVoucher: p.kodeVoucher || null,
         paymentMethod: (p.metodePembayaran || 'Midtrans').toLowerCase(),
         statusPembayaran: p.statusPembayaran || 'Belum Dibayar',
         address: {
