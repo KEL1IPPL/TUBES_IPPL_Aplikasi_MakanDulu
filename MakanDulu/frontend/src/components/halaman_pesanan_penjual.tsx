@@ -3,10 +3,11 @@ import { UserProfile } from '../types';
 import {
   getPesananPenjual,
   konfirmasiPesananPenjual,
-  tandaiPesananDiantar,
+  perbaruiStatusPesananTracking,
   simulasiWaktuHabis,
   PenjualOrderItem,
 } from '../services/apiClient';
+import HalamanDetailPesanan from './halaman_detail_pesanan';
 
 interface PesananPenjualProps {
   showToast: (title: string, message: string, isError?: boolean) => void;
@@ -16,10 +17,11 @@ interface PesananPenjualProps {
 
 const mapStatusUi = (
   statusDb: string
-): 'menunggu' | 'dimasak' | 'siap_diantar' | 'selesai' | 'auto_batal_10mnt' => {
+): 'menunggu' | 'dimasak' | 'siap_diantar' | 'menunggu_pembeli' | 'selesai' | 'auto_batal_10mnt' => {
   const s = String(statusDb || '').toLowerCase();
   if (s.includes('batal')) return 'auto_batal_10mnt';
   if (s.includes('selesai')) return 'selesai';
+  if (s.includes('menunggu konfirmasi pembeli')) return 'menunggu_pembeli';
   if (s.includes('antar')) return 'siap_diantar';
   if (s.includes('sedang disiapkan') || s.includes('diterima') || s.includes('disiapkan')) {
     return 'dimasak';
@@ -36,6 +38,7 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
   const [orders, setOrders] = useState<PenjualOrderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<number | null>(null);
+  const [selectedDetailOrder, setSelectedDetailOrder] = useState<PenjualOrderItem | null>(null);
 
   const muatPesanan = useCallback(async (isInitial = false) => {
     if (isInitial) setLoading(true);
@@ -115,10 +118,10 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
   const handleReadyForCourier = async (ord: PenjualOrderItem) => {
     setProcessingId(ord.idPesanan);
     try {
-      const res = await tandaiPesananDiantar(ord.idPesanan);
+      const res = await perbaruiStatusPesananTracking(ord.idPesanan, 'Sedang Diantar');
       showToast(
-        'Makanan Siap Diantar!',
-        res.message || 'Notifikasi dikirim ke pembeli & kurir untuk serah terima.'
+        'Status Diperbarui: Sedang Diantar',
+        res.message || 'Status diubah ke Sedang Diantar & notifikasi dikirim ke pembeli.'
       );
       await muatPesanan(false);
     } catch (err) {
@@ -161,15 +164,35 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
     const uiStatus = mapStatusUi(ord.statusPesanan);
     if (activeFilter === 'menunggu') return uiStatus === 'menunggu';
     if (activeFilter === 'dimasak') return uiStatus === 'dimasak';
-    if (activeFilter === 'siap') return uiStatus === 'siap_diantar' || uiStatus === 'selesai';
+    if (activeFilter === 'siap') return ['siap_diantar', 'menunggu_pembeli', 'selesai'].includes(uiStatus);
     if (activeFilter === 'batal') return uiStatus === 'auto_batal_10mnt';
     return true;
   });
 
   const countMenunggu = orders.filter((o) => mapStatusUi(o.statusPesanan) === 'menunggu').length;
   const countDimasak = orders.filter((o) => mapStatusUi(o.statusPesanan) === 'dimasak').length;
-  const countSiap = orders.filter((o) => ['siap_diantar', 'selesai'].includes(mapStatusUi(o.statusPesanan))).length;
+  const countSiap = orders.filter((o) =>
+    ['siap_diantar', 'menunggu_pembeli', 'selesai'].includes(mapStatusUi(o.statusPesanan))
+  ).length;
   const countBatal = orders.filter((o) => mapStatusUi(o.statusPesanan) === 'auto_batal_10mnt').length;
+
+  // Boundary halaman_detail_pesanan saat Penjual membuka detail pesanan
+  if (selectedDetailOrder) {
+    const freshOrder =
+      orders.find((o) => o.idPesanan === selectedDetailOrder.idPesanan) || selectedDetailOrder;
+    return (
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 py-8">
+        <HalamanDetailPesanan
+          order={freshOrder}
+          onOrderUpdated={async () => {
+            await muatPesanan(false);
+          }}
+          onBack={() => setSelectedDetailOrder(null)}
+          showToast={showToast}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 py-8">
@@ -294,7 +317,12 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
                     )}
                     {uiStatus === 'siap_diantar' && (
                       <span className="px-2.5 py-0.5 rounded-full bg-[#6ffbbe] text-[#002113] text-[11px] font-bold">
-                        Pesanan Diantar
+                        Sedang Diantar
+                      </span>
+                    )}
+                    {uiStatus === 'menunggu_pembeli' && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#e0e7ff] text-[#3730a3] text-[11px] font-bold">
+                        Menunggu Konfirmasi Pembeli
                       </span>
                     )}
                     {uiStatus === 'selesai' && (
@@ -394,19 +422,60 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
                       className="w-full py-2.5 rounded-xl bg-[#a33900] hover:bg-[#cc4900] text-white text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
                     >
                       <span className="material-symbols-outlined text-sm">moped</span>
-                      <span>Makanan Selesai Dimasak (Panggil Kurir)</span>
+                      <span>Ubah ke Sedang Diantar</span>
                     </button>
                   )}
 
                   {uiStatus === 'siap_diantar' && (
-                    <div className="w-full py-2.5 rounded-xl bg-[#6ffbbe]/30 text-[#006c49] text-xs font-bold text-center border border-[#6cf8bb]">
-                      Kurir sedang mengantar pesanan ke pembeli
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDetailOrder(ord)}
+                      className="w-full py-2.5 rounded-xl bg-[#006c49] hover:bg-[#005236] text-white text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      <span className="material-symbols-outlined text-sm">add_a_photo</span>
+                      <span>Pesanan Sampai/Unggah Bukti</span>
+                    </button>
+                  )}
+
+                  {uiStatus === 'menunggu_pembeli' && (
+                    <div className="space-y-2">
+                      {ord.podImageUrl && (
+                        <div className="flex items-center gap-2.5 p-2 rounded-xl bg-[#eef2ff] border border-[#c7d2fe]">
+                          <img
+                            src={ord.podImageUrl}
+                            alt="Bukti Pengantaran"
+                            className="w-10 h-10 rounded-lg object-cover shrink-0 border border-[#c7d2fe]"
+                          />
+                          <div className="text-[11px] text-[#3730a3] leading-tight">
+                            <p className="font-bold">Menunggu Konfirmasi Pembeli</p>
+                            <p className="text-[10px]">Bukti foto pengantaran tersimpan</p>
+                          </div>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDetailOrder(ord)}
+                        className="w-full py-2 rounded-xl bg-[#f0f3ff] hover:bg-[#dee8ff] text-[#111c2d] text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                      >
+                        <span className="material-symbols-outlined text-sm">visibility</span>
+                        <span>Lihat Detail & Bukti</span>
+                      </button>
                     </div>
                   )}
 
                   {uiStatus === 'selesai' && (
-                    <div className="w-full py-2.5 rounded-xl bg-[#6ffbbe]/20 text-[#004d33] text-xs font-bold text-center border border-[#6cf8bb]">
-                      Pesanan telah diterima pembeli & selesai
+                    <div className="space-y-2">
+                      <div className="w-full py-2.5 rounded-xl bg-[#6ffbbe]/20 text-[#004d33] text-xs font-bold text-center border border-[#6cf8bb]">
+                        Pesanan telah diterima pembeli & selesai
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDetailOrder(ord)}
+                        className="w-full py-2 rounded-xl bg-[#f0f3ff] hover:bg-[#dee8ff] text-[#111c2d] text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                      >
+                        <span className="material-symbols-outlined text-sm">receipt_long</span>
+                        <span>Lihat Detail Pesanan</span>
+                      </button>
                     </div>
                   )}
 

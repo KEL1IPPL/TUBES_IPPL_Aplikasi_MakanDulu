@@ -1,4 +1,47 @@
-import { UserProfile, UserPreferences, MenuItem, StoreProfile, NotifikasiItem } from '../types';
+import { UserProfile, UserPreferences, MenuItem, StoreProfile, NotifikasiItem, TrackingProgressBar } from '../types';
+
+export interface TrackingPesananData {
+  idPesanan: number;
+  idPembeli: number;
+  idPenjual: number;
+  orderNumber: string;
+  tanggalPemesanan: string;
+  alamatPengantaran: string;
+  catatan?: string | null;
+  statusPesanan: string;
+  batasKonfirmasiAt?: string | null;
+  remainingSeconds?: number;
+  dikonfirmasiAt?: string | null;
+  totalHarga: number;
+  totalDiskon?: number;
+  kodeVoucher?: string | null;
+  idPembayaran?: number | null;
+  midtransOrderId?: string | null;
+  metodePembayaran?: string | null;
+  statusPembayaran?: string | null;
+  totalBayar?: number | null;
+  tanggalPembayaran?: string | null;
+  namaToko?: string | null;
+  alamatToko?: string | null;
+  podImageUrl?: string | null;
+  buktiPengantaran?: {
+    idBukti: number;
+    pathFile: string;
+    catatanPengantaran?: string | null;
+    diunggahPada: string;
+  } | null;
+  items?: Array<{
+    idDetailPesanan: number;
+    idMenu: number;
+    jumlah: number;
+    hargaSatuan: number;
+    subtotal: number;
+    namaMenu: string;
+    modifier?: string | null;
+    fotoUrl?: string | null;
+  }>;
+  progressBar: TrackingProgressBar;
+}
 
 export interface KatalogResponse {
   success: boolean;
@@ -18,16 +61,28 @@ export interface KatalogResponse {
 export interface SearchKatalogResponse {
   success: boolean;
   ditemukan: boolean;
+  isFuzzyMatch?: boolean;
   kataKunci: string;
   totalHasil?: number;
   message?: string;
   data: MenuItem[];
+  restoranCocok?: StoreProfile[];
   rekomendasiAlternatif?: MenuItem[];
   preferensi?: {
     rasaFavorit: string[];
     kategoriFavorit: string[];
     polaMakan: string[];
   };
+}
+
+export interface StatusMenuItem {
+  id: string;
+  idMenu: number;
+  idPenjual: number;
+  namaMenu: string;
+  stok: number;
+  statusAktif: boolean;
+  isAvailable: boolean;
 }
 
 export interface MenuPayload {
@@ -224,6 +279,19 @@ export const toggleMenuStatus = (idMenu: number, statusAktif?: boolean) =>
 
 export const hapusMenu = (idMenu: number) =>
   menuRequest<MenuResponse>(`/api/menu/${idMenu}`, 'DELETE');
+
+export const cekStatusMenu = async (): Promise<{ success: boolean; data: StatusMenuItem[] }> => {
+  const response = await fetch('/api/menu/status');
+  const data = (await safeParseJson(response)) as {
+    success: boolean;
+    message?: string;
+    data: StatusMenuItem[];
+  };
+  if (!response.ok || data.success === false) {
+    throw new ApiError(data.message || 'Gagal memeriksa status ketersediaan menu.', response.status, data);
+  }
+  return data;
+};
 
 export interface UploadFotoMenuResponse {
   success: boolean;
@@ -593,7 +661,7 @@ export const getRiwayatPesanan = async (): Promise<RiwayatPesananResponse> => {
 export interface KirimUlasanPayload {
   idPesanan: number;
   rating: number;
-  komentar: string;
+  komentar?: string;
   tags?: string[];
   fotoUlasan?: string;
   idPembeli?: number;
@@ -607,7 +675,7 @@ export interface KirimUlasanResponse {
     idPesanan: number;
     idPenjual: number;
     rating: number;
-    komentar: string;
+    komentar: string | null;
     fotoUlasan?: string | null;
     rekapitulasiRating: {
       toko: {
@@ -655,6 +723,45 @@ export const getUlasanPesanan = async (idPesanan: number) => {
   }
   const response = await fetch(`/api/ulasan/pesanan/${idPesanan}`, { headers });
   return safeParseJson(response);
+};
+
+export interface KonteksUlasanPesanan {
+  idPesanan: number;
+  idPenjual: number;
+  statusPesanan: string;
+  orderNumber: string;
+  namaToko: string;
+  items: Array<{
+    idMenu: number;
+    namaMenu: string;
+    jumlah: number;
+    fotoUrl?: string | null;
+  }>;
+  sudahDiulas: boolean;
+  review?: {
+    idUlasan: number;
+    rating: number;
+    komentar: string | null;
+    fotoUlasan?: string | null;
+    tanggalUlasan?: string;
+  } | null;
+}
+
+export const getKonteksUlasanPesanan = async (idPesanan: number) => {
+  const token = localStorage.getItem('makandulu_token');
+  const headers: HeadersInit = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const response = await fetch(`/api/ulasan/pesanan/${idPesanan}/konteks`, { headers });
+  const data = await safeParseJson<{
+    success: boolean;
+    message?: string;
+    data: KonteksUlasanPesanan;
+  }>(response);
+  if (!response.ok || data.success === false) {
+    throw new ApiError(data.message || 'Gagal memuat konteks ulasan.', response.status, data);
+  }
+  return data;
 };
 
 export const postJson = async <TResponse, TPayload>(
@@ -852,6 +959,9 @@ export interface PenjualOrderItem {
   remainingSeconds: number;
   batasKonfirmasiAt?: string | null;
   statusPesanan: string;
+  podImageUrl?: string | null;
+  catatanPengantaran?: string | null;
+  buktiDiunggahPada?: string | null;
   metodePembayaran: string;
   statusPembayaran: string;
   paymentType: string;
@@ -867,6 +977,49 @@ const getAuthHeaders = (): HeadersInit => {
     headers.Authorization = `Bearer ${token}`;
   }
   return headers;
+};
+
+export type PeriodeLaporanPenjualan = 'harian' | 'mingguan' | 'bulanan';
+
+export interface LaporanPenjualanData {
+  periode: PeriodeLaporanPenjualan;
+  totalPendapatan: number;
+  jumlahPesanan: number;
+  totalMenuTerjual: number;
+  menuTerlaris: Array<{
+    idMenu: number;
+    namaMenu: string;
+    jumlahTerjual: number;
+    pendapatan: number;
+  }>;
+  trenPenjualan: Array<{
+    label: string;
+    jumlahPesanan: number;
+    totalPendapatan: number;
+  }>;
+}
+
+export const getLaporanPenjualan = async (
+  periode: PeriodeLaporanPenjualan
+): Promise<LaporanPenjualanData> => {
+  const response = await fetch(
+    `/api/laporan-penjualan?periode=${encodeURIComponent(periode)}`,
+    { headers: getAuthHeaders() }
+  );
+  const data = await safeParseJson<{
+    success: boolean;
+    message?: string;
+    data: LaporanPenjualanData;
+  }>(response);
+
+  if (!response.ok || data.success === false) {
+    throw new ApiError(
+      data.message || 'Gagal memuat laporan penjualan.',
+      response.status,
+      data
+    );
+  }
+  return data.data;
 };
 
 export const buatPesanan = (payload: PesananPayload) =>
@@ -896,6 +1049,101 @@ export const getStatusPesanan = async (idPesanan: number) => {
   const data = await safeParseJson<{ success: boolean; data: any }>(response);
   if (!response.ok || data.success === false) {
     throw new ApiError('Gagal memuat status pesanan.', response.status, data);
+  }
+  return data;
+};
+
+export interface FormBuktiPengantaranInfo {
+  idPesanan: number;
+  orderNumber: string;
+  statusPesanan: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  catatan?: string;
+  totalHarga: number;
+  metodePembayaran: string;
+  statusPembayaran: string;
+  bolehUnggahBukti: boolean;
+  allowedFormats: string[];
+  maxFileSizeBytes: number;
+  maxFileSizeMb: number;
+  existingBukti?: {
+    idBukti: number;
+    namaFile: string;
+    pathFile: string;
+    mimeType: string;
+    ukuranBerkas: number;
+    catatanPengantaran?: string | null;
+    diunggahPada: string;
+  } | null;
+}
+
+export interface UnggahBuktiData {
+  idBukti: number | null;
+  idPesanan: number;
+  orderNumber: string;
+  statusPesanan: string;
+  bukti: {
+    namaFile: string;
+    pathFile: string;
+    mimeType: string;
+    ukuranBerkas: number;
+    catatanPengantaran?: string | null;
+  };
+  tracking?: TrackingPesananData | null;
+}
+
+/**
+ * Form Bukti Pengantaran Controller Endpoints (/api/form-bukti-pengantaran):
+ * - requestFormBukti(idPesanan): GET /api/form-bukti-pengantaran/:idPesanan
+ * - unggah_bukti(file, idPesanan): POST /api/form-bukti-pengantaran/:idPesanan/unggah
+ */
+export const requestFormBukti = async (idPesanan: number) => {
+  const response = await fetch(`/api/form-bukti-pengantaran/${idPesanan}`, {
+    headers: getAuthHeaders(),
+  });
+  const data = await safeParseJson<{
+    success: boolean;
+    message?: string;
+    data: FormBuktiPengantaranInfo;
+  }>(response);
+  if (!response.ok || data.success === false) {
+    throw new ApiError(data.message || 'Gagal membuka form bukti pengantaran.', response.status, data);
+  }
+  return data;
+};
+
+export const unggahBuktiPengantaran = async (
+  idPesanan: number,
+  file: File,
+  catatanPengantaran?: string
+) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('idPesanan', String(idPesanan));
+  if (catatanPengantaran) {
+    formData.append('catatanPengantaran', catatanPengantaran);
+  }
+
+  const response = await fetch(`/api/form-bukti-pengantaran/${idPesanan}/unggah`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: formData,
+  });
+  const data = await safeParseJson<{
+    success: boolean;
+    message: string;
+    detail?: string;
+    data: UnggahBuktiData;
+  }>(response);
+
+  if (!response.ok || data.success === false) {
+    throw new ApiError(
+      data.message || 'Format/Ukuran Berkas Tidak Sesuai',
+      response.status,
+      data
+    );
   }
   return data;
 };
@@ -952,10 +1200,56 @@ export const tandaiPesananDiantar = (idPesanan: number) =>
     {}
   );
 
+/**
+ * Tracking Pesanan Controller Endpoints (/api/tracking):
+ * - Top Flow: getStatusPesanan(idPesanan) -> progress bar (Dibuat - Disiapkan - Diantar - Selesai)
+ * - Bottom Flow: perbaruiStatusPesananTracking(idPesanan, 'Sedang Diantar')
+ */
+export const getStatusPesananTracking = async (idPesanan: number) => {
+  const response = await fetch(`/api/tracking/${idPesanan}`, { headers: getAuthHeaders() });
+  const data = await safeParseJson<{ success: boolean; message?: string; data: TrackingPesananData }>(response);
+  if (!response.ok || data.success === false) {
+    throw new ApiError(data.message || 'Gagal memuat status tracking pesanan.', response.status, data);
+  }
+  return data;
+};
+
+export const getPesananAktifTracking = async (idPembeli?: number | string) => {
+  const query = idPembeli ? `?idPembeli=${idPembeli}` : '';
+  const response = await fetch(`/api/tracking/pembeli/aktif${query}`, { headers: getAuthHeaders() });
+  const data = await safeParseJson<{ success: boolean; message?: string; data: TrackingPesananData | null }>(response);
+  if (!response.ok || data.success === false) {
+    throw new ApiError(data.message || 'Gagal memuat tracking pesanan aktif pembeli.', response.status, data);
+  }
+  return data;
+};
+
+export const perbaruiStatusPesananTracking = async (idPesanan: number, statusBaru: string) => {
+  const response = await fetch(`/api/tracking/${idPesanan}/status`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify({ statusBaru }),
+  });
+  const data = await safeParseJson<{ success: boolean; message: string; data: TrackingPesananData }>(response);
+  if (!response.ok || data.success === false) {
+    throw new ApiError(data.message || 'Gagal memperbarui status pesanan terkini.', response.status, data);
+  }
+  return data;
+};
+
 export const selesaikanPesananPembeli = (idPesanan: number, ditolakCod = false) =>
   postJson<{ success: boolean; message: string; data: any }, { ditolakCod: boolean }>(
     `/api/pesanan/${idPesanan}/selesai`,
     { ditolakCod }
+  );
+
+export const konfirmasiPesananDiterima = (idPesanan: number) =>
+  postJson<{ success: boolean; message: string; data: any }, Record<string, never>>(
+    `/api/pesanan/${idPesanan}/konfirmasi-diterima`,
+    {}
   );
 
 export const simulasiWaktuHabis = (idPesanan: number) =>
@@ -999,6 +1293,7 @@ const apiClient = {
   updateMenu,
   toggleMenuStatus,
   hapusMenu,
+  cekStatusMenu,
   toggleStokMenu: toggleMenuStatus,
   getProfil: getProfilPengguna,
   getKatalog,
@@ -1016,16 +1311,24 @@ const apiClient = {
   getRiwayatPesanan,
   kirimUlasan,
   getUlasanPesanan,
+  getKonteksUlasanPesanan,
   uploadFotoMenu,
   buatPesanan,
   konfirmasiPembayaranSelesai,
   getStatusPesanan,
+  getStatusPesananTracking,
+  getPesananAktifTracking,
+  perbaruiStatusPesananTracking,
+  requestFormBukti,
+  unggahBuktiPengantaran,
+  unggah_bukti: unggahBuktiPengantaran,
   cekStatusPembayaran,
   getPesananAktifPembeli,
   getPesananPenjual,
   konfirmasiPesananPenjual,
   tandaiPesananDiantar,
   selesaikanPesananPembeli,
+  konfirmasiPesananDiterima,
   simulasiWaktuHabis,
   getNotifikasiPengguna,
   tandaiNotifikasiDibaca,

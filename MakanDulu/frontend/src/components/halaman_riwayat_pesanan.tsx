@@ -27,6 +27,7 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
   // State Modal Formulir Ulasan (Langkah 2 Skenario: Menampilkan formulir pemberian rating dan ulasan)
   const [pesananDiulas, setPesananDiulas] = useState<any | null>(null);
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [loadingReviewContextId, setLoadingReviewContextId] = useState<number | null>(null);
 
   // Ambil data riwayat pesanan dari database hanya saat halaman dimuat / di-refresh
   const muatRiwayatDariDb = useCallback(async () => {
@@ -52,6 +53,39 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
     muatRiwayatDariDb();
   }, [muatRiwayatDariDb]);
 
+  const bukaFormUlasan = async (pesanan: any) => {
+    const idPesanan = Number(pesanan.idPesanan);
+    if (!Number.isSafeInteger(idPesanan) || idPesanan <= 0) {
+      showToast('Form Ulasan Tidak Tersedia', 'ID pesanan tidak valid.', true);
+      return;
+    }
+
+    setLoadingReviewContextId(idPesanan);
+    try {
+      const response = await apiClient.getKonteksUlasanPesanan(idPesanan);
+      if (response.data.sudahDiulas) {
+        setDaftarRiwayat((prev) =>
+          prev.map((order) =>
+            Number(order.idPesanan) === idPesanan
+              ? { ...order, review: response.data.review }
+              : order
+          )
+        );
+        showToast('Pesanan Sudah Diulas', 'Satu pesanan hanya dapat menerima satu ulasan.');
+        return;
+      }
+      setPesananDiulas({ ...pesanan, konteksUlasan: response.data });
+    } catch (error) {
+      showToast(
+        'Form Ulasan Tidak Tersedia',
+        error instanceof Error ? error.message : 'Gagal memuat konteks pesanan.',
+        true
+      );
+    } finally {
+      setLoadingReviewContextId(null);
+    }
+  };
+
   // Handler kirim ulasan (Langkah 3-5 Usecase Pembeli Memberikan Rating dan Ulasan)
   const tanganiKirimUlasan = async (
     rating: number,
@@ -59,15 +93,16 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
     comment: string,
     photoUrl?: string
   ) => {
-    if (!pesananDiulas) return;
+    if (!pesananDiulas) {
+      throw new Error('Pilih pesanan yang telah selesai untuk memberikan ulasan.');
+    }
 
     setIsSubmittingReview(true);
     try {
-      // Ambil idPesanan numerik dari pesanan yang dipilih
-      const idPesananNumeric =
-        typeof pesananDiulas.idPesanan === 'number'
-          ? pesananDiulas.idPesanan
-          : parseInt(String(pesananDiulas.id || pesananDiulas.orderNumber).replace(/\D/g, ''), 10) || 6;
+      const idPesananNumeric = Number(pesananDiulas.idPesanan);
+      if (!Number.isSafeInteger(idPesananNumeric) || idPesananNumeric <= 0) {
+        throw new Error('ID pesanan tidak valid.');
+      }
 
       // Panggil backend Control Object ulasan_controller: kirimUlasan
       const res = await apiClient.kirimUlasan({
@@ -77,12 +112,6 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
         tags,
         fotoUlasan: photoUrl,
       });
-
-      // Menampilkan pesan spesifikasi use case: "Terima Kasih Atas Ulasan Anda"
-      showToast(
-        'Ulasan Terkirim!',
-        res.message || 'Terima Kasih Atas Ulasan Anda'
-      );
 
       // Perbarui tampilan riwayat lokal seketika
       setDaftarRiwayat((prev) =>
@@ -112,16 +141,9 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
       if (onReviewSubmitted) {
         onReviewSubmitted(res.data?.rekapitulasiRating);
       }
-
-      // Tutup modal formulir ulasan
-      setPesananDiulas(null);
-    } catch (error: any) {
+    } catch (error) {
       console.error('[tanganiKirimUlasan] Gagal:', error);
-      showToast(
-        'Gagal Mengirim Ulasan',
-        error?.message || 'Terjadi kesalahan saat menyimpan ulasan.',
-        true
-      );
+      throw error;
     } finally {
       setIsSubmittingReview(false);
     }
@@ -361,21 +383,21 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
 
                   <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
                     {/* LANGKAH 1 SKENARIO UTAMA: Tombol "Beri Ulasan" untuk pesanan selesai */}
-                    {isSelesai && (
+                    {isSelesai && !sudahDiulas && (
                       <button
                         type="button"
-                        onClick={() => setPesananDiulas(ord)}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs ${
-                          sudahDiulas
-                            ? 'bg-[#f0f3ff] hover:bg-[#dee8ff] text-[#111c2d] border border-[#dee8ff]'
-                            : 'bg-[#a33900] hover:bg-[#cc4900] text-white shadow-md animate-pulse'
-                        }`}
+                        onClick={() => bukaFormUlasan(ord)}
+                        disabled={loadingReviewContextId === Number(ord.idPesanan)}
+                        className="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs bg-[#a33900] hover:bg-[#cc4900] disabled:opacity-60 text-white shadow-md"
                       >
-                        <span className="material-symbols-outlined text-base">
-                          {sudahDiulas ? 'edit_note' : 'rate_review'}
-                        </span>
-                        <span>{sudahDiulas ? 'Ubah Ulasan' : 'Beri Ulasan'}</span>
+                        <span className="material-symbols-outlined text-base">rate_review</span>
+                        <span>{loadingReviewContextId === Number(ord.idPesanan) ? 'Memuat Form...' : 'Beri Ulasan'}</span>
                       </button>
+                    )}
+                    {isSelesai && sudahDiulas && (
+                      <span className="px-4 py-2 rounded-xl text-xs font-bold bg-[#f0fdf4] text-[#14532d] border border-[#bbf7d0]">
+                        Sudah Diulas
+                      </span>
                     )}
 
                     {onReorder && (
@@ -401,8 +423,9 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
         <div className="fixed inset-0 z-50 bg-[#111c2d]/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="bg-white max-w-lg w-full rounded-3xl p-6 sm:p-7 shadow-2xl border border-[#dee8ff] max-h-[90vh] overflow-y-auto">
             <FormUlasan
-              orderNumber={pesananDiulas.orderNumber || `MKD-${pesananDiulas.idPesanan}`}
-              restaurantName={pesananDiulas.restaurant || pesananDiulas.items?.[0]?.restaurant || 'Mitra Kuliner'}
+              orderNumber={pesananDiulas.konteksUlasan.orderNumber}
+              restaurantName={pesananDiulas.konteksUlasan.namaToko}
+              menuItems={pesananDiulas.konteksUlasan.items}
               onSubmitReview={tanganiKirimUlasan}
               onCancel={() => setPesananDiulas(null)}
               isSubmitting={isSubmittingReview}

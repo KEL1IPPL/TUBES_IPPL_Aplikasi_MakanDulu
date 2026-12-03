@@ -3,7 +3,8 @@ import React, { useState } from 'react';
 export interface FormUlasanProps {
   orderNumber: string;
   restaurantName: string;
-  onSubmitReview: (rating: number, tags: string[], comment: string, photoUrl?: string) => void;
+  menuItems?: Array<{ namaMenu: string; jumlah?: number }>;
+  onSubmitReview: (rating: number, tags: string[], comment: string, photoUrl?: string) => Promise<void> | void;
   onCancel?: () => void;
   isSubmitting?: boolean;
 }
@@ -11,15 +12,18 @@ export interface FormUlasanProps {
 const FormUlasan: React.FC<FormUlasanProps> = ({
   orderNumber,
   restaurantName,
+  menuItems = [],
   onSubmitReview,
   onCancel,
   isSubmitting = false,
 }) => {
-  const [rating, setRating] = useState(5);
-  const [selectedTags, setSelectedTags] = useState<string[]>(['Rasa Mantap', 'Masih Hangat', 'Pengemasan Rapi']);
-  const [comment, setComment] = useState('Makanan lezat, bumbunya meresap sempurna, pengiriman tepat waktu!');
+  const [rating, setRating] = useState(0);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [comment, setComment] = useState('');
   const [fotoUrl, setFotoUrl] = useState<string>('');
   const [modeInputFoto, setModeInputFoto] = useState<'upload' | 'url'>('upload');
+  const [isReviewSubmitted, setIsReviewSubmitted] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const reviewTags = [
     'Rasa Mantap',
@@ -53,10 +57,39 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSubmitReview(rating, selectedTags, comment.trim(), fotoUrl.trim() || undefined);
+    setErrorMessage(null);
+    try {
+      await onSubmitReview(rating, selectedTags, comment.trim(), fotoUrl.trim() || undefined);
+      setIsReviewSubmitted(true);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal mengirim ulasan. Silakan coba kembali.'
+      );
+    }
   };
+
+  if (isReviewSubmitted) {
+    return (
+      <div className="space-y-5 text-center py-6" role="status">
+        <span className="material-symbols-outlined text-5xl text-[#006c49]">task_alt</span>
+        <h3 className="text-lg font-extrabold text-[#111c2d]">Terima Kasih Atas Ulasan Anda</h3>
+        <p className="text-xs text-[#5a4138]">
+          Ulasan Anda untuk pesanan #{orderNumber} berhasil disimpan.
+        </p>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-5 py-2.5 rounded-xl bg-[#006c49] text-white text-xs font-bold"
+          >
+            Tutup
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
@@ -70,6 +103,11 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
             <p className="text-[11px] text-[#5a4138]">
               Pesanan #{orderNumber} • {restaurantName}
             </p>
+            {menuItems.length > 0 && (
+              <p className="text-[10px] text-[#5a4138] mt-1">
+                Menu: {menuItems.map((item) => `${item.jumlah || 1}x ${item.namaMenu}`).join(', ')}
+              </p>
+            )}
           </div>
         </div>
         {onCancel && (
@@ -94,7 +132,12 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
             <button
               key={star}
               type="button"
-              onClick={() => setRating(star)}
+              onClick={() => {
+                setRating(star);
+                setErrorMessage(null);
+              }}
+              aria-label={`${star} bintang`}
+              aria-pressed={rating === star}
               className="text-3xl sm:text-4xl transition-transform hover:scale-110 active:scale-95 focus:outline-none"
             >
               <span className={star <= rating ? 'text-amber-400' : 'text-gray-300'}>
@@ -104,6 +147,7 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
           ))}
         </div>
         <span className="text-xs font-black text-[#a33900]">
+          {rating === 0 && 'Pilih jumlah bintang terlebih dahulu'}
           {rating === 5 && 'Luar Biasa Sempurna! (5/5)'}
           {rating === 4 && 'Sangat Enak & Puas (4/5)'}
           {rating === 3 && 'Cukup Baik (3/5)'}
@@ -142,17 +186,22 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
       {/* Comment Field (Ulasan Teks) */}
       <div>
         <label className="block text-xs font-bold text-[#111c2d] mb-1.5 uppercase tracking-wider">
-          Tulis Ulasan atau Saran Makanan
+          Tulis Ulasan atau Saran Makanan (Opsional)
         </label>
         <textarea
           rows={3}
-          required
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           placeholder="Ceritakan pengalaman Anda menyantap hidangan ini (rasa bumbu, kelezatan, dsb)..."
           className="w-full px-3.5 py-2.5 bg-[#f9f9ff] text-xs sm:text-sm rounded-xl border border-[#dee8ff] focus:outline-none focus:ring-2 focus:ring-[#a33900]"
         />
       </div>
+
+      {errorMessage && (
+        <p className="text-xs font-semibold text-[#ba1a1a]" role="alert">
+          {errorMessage}
+        </p>
+      )}
 
       {/* Food Photo Input (Foto Makanan) */}
       <div>

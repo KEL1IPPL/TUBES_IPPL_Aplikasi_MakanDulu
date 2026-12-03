@@ -3,6 +3,7 @@
 const db = require('../config/db');
 const timerController = require('./timer_controller');
 const layananNotifikasi = require('../services/layanan_notifikasi');
+const konfirmasiPesananController = require('./konfirmasi_pesanan_controller');
 
 /**
  * Control Object: pesanan_controller
@@ -80,6 +81,12 @@ const autoCancelPesanan = async (idPesanan) => {
     });
 
     console.log(`[pesanan_controller] Pesanan #${id} berhasil dibatalkan secara otomatis.`);
+    try {
+      const { emitUpdatePesanan } = require('./tracking_pesanan_controller');
+      emitUpdatePesanan(id);
+    } catch {
+      // Abaikan
+    }
     return {
       success: true,
       idPesanan: id,
@@ -189,6 +196,13 @@ const konfirmasi_pesanan = async (req, res) => {
       statusBaru: 'Sedang Disiapkan',
     });
 
+    try {
+      const { emitUpdatePesanan } = require('./tracking_pesanan_controller');
+      emitUpdatePesanan(idPesanan);
+    } catch {
+      // Abaikan jika modul tracking belum dimuat
+    }
+
     return res.status(200).json({
       success: true,
       message: 'Pesanan berhasil dikonfirmasi! Status diperbarui menjadi "Sedang Disiapkan".',
@@ -251,10 +265,12 @@ const getPesananPenjual = async (req, res) => {
               GREATEST(0, COALESCE(TIMESTAMPDIFF(SECOND, NOW(), p.batasKonfirmasiAt), 0)) AS sisaDetikDb,
               p.dikonfirmasiAt, p.totalHarga, p.totalDiskon,
               b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.tanggalPembayaran,
-              pemb.nama AS namaPembeli, pemb.nomorTelepon AS teleponPembeli
+              pemb.nama AS namaPembeli, pemb.nomorTelepon AS teleponPembeli,
+              bp.pathFile AS buktiPathFile, bp.catatanPengantaran AS buktiCatatanPengantaran, bp.diunggahPada AS buktiDiunggahPada
        FROM Pesanan p
        LEFT JOIN Pembayaran b ON p.idPesanan = b.idPesanan
        LEFT JOIN Pembeli pemb ON p.idPembeli = pemb.idPembeli
+       LEFT JOIN bukti_pengantaran bp ON p.idPesanan = bp.idPesanan
        WHERE p.idPenjual = ?
          AND p.statusPesanan <> 'Menunggu Pembayaran'
          AND (
@@ -321,6 +337,9 @@ const getPesananPenjual = async (req, res) => {
         remainingSeconds,
         batasKonfirmasiAt: batasIsoUtc,
         statusPesanan: p.statusPesanan,
+        podImageUrl: p.buktiPathFile || null,
+        catatanPengantaran: p.buktiCatatanPengantaran || null,
+        buktiDiunggahPada: p.buktiDiunggahPada || null,
         metodePembayaran: p.metodePembayaran || 'Midtrans',
         statusPembayaran: p.statusPembayaran || 'Menunggu Pembayaran',
         paymentType: isCod
@@ -375,7 +394,7 @@ const tandaiPesananDiantar = async (req, res) => {
     }
 
     await db.execute(
-      `UPDATE Pesanan SET statusPesanan = 'Pesanan Diantar' WHERE idPesanan = ?`,
+      `UPDATE Pesanan SET statusPesanan = 'Sedang Diantar' WHERE idPesanan = ?`,
       [idPesanan]
     );
 
@@ -384,13 +403,20 @@ const tandaiPesananDiantar = async (req, res) => {
       idPenjual: pesanan.idPenjual,
       idPembeli: pesanan.idPembeli,
       namaToko: pesanan.namaToko || 'Mitra MakanDulu',
-      statusBaru: 'Pesanan Diantar',
+      statusBaru: 'Sedang Diantar',
     });
+
+    try {
+      const { emitUpdatePesanan } = require('./tracking_pesanan_controller');
+      emitUpdatePesanan(idPesanan);
+    } catch {
+      // Abaikan jika modul tracking belum dimuat
+    }
 
     return res.status(200).json({
       success: true,
-      message: 'Makanan siap! Status pesanan diperbarui menjadi "Pesanan Diantar".',
-      data: { idPesanan, statusPesanan: 'Pesanan Diantar' },
+      message: 'Makanan siap! Status pesanan diperbarui menjadi "Sedang Diantar".',
+      data: { idPesanan, statusPesanan: 'Sedang Diantar' },
     });
   } catch (error) {
     console.error('[pesanan_controller.tandaiPesananDiantar] Error:', error);
@@ -404,22 +430,47 @@ const tandaiPesananDiantar = async (req, res) => {
 const selesaikanPesananPembeli = async (req, res) => {
   const idPesanan = Number(req.params.idPesanan);
   const { ditolakCod = false } = req.body || {};
+  if (!Number.isSafeInteger(idPesanan) || idPesanan <= 0) {
+    return res.status(400).json({ success: false, message: 'ID Pesanan wajib berupa angka positif.' });
+  }
+
+  if (!ditolakCod) {
+    return konfirmasiPesananController.proses_konfirmasi(req, res);
+  }
 
   try {
     const [rows] = await db.execute(
-      `SELECT idPesanan, idPembeli, idPenjual, statusPesanan FROM Pesanan WHERE idPesanan = ?`,
+      `SELECT idPesanan, idPembeli, idPenjual, statusPesanan
+       FROM Pesanan
+       WHERE idPesanan = ?`,
       [idPesanan]
     );
 
     if (rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan.' });
     }
+    if (req.user?.role !== 'Pembeli' || Number(rows[0].idPembeli) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Anda tidak memiliki akses ke pesanan ini.' });
+    }
+    if (rows[0].statusPesanan !== 'Menunggu Konfirmasi Pembeli') {
+      return res.status(409).json({
+        success: false,
+        message: `Pesanan berstatus "${rows[0].statusPesanan}" dan tidak dapat ditolak.`,
+      });
+    }
 
-    const statusBaru = ditolakCod ? 'Dibatalkan' : 'Pesanan Selesai';
+    const statusBaru = 'Dibatalkan';
     await db.execute(`UPDATE Pesanan SET statusPesanan = ? WHERE idPesanan = ?`, [
       statusBaru,
       idPesanan,
     ]);
+
+    try {
+      const { emitUpdatePesanan } = require('./tracking_pesanan_controller');
+      emitUpdatePesanan(idPesanan);
+    } catch {
+      // Abaikan
+    }
 
     return res.status(200).json({
       success: true,
@@ -478,7 +529,7 @@ const getPesananAktifPembeli = async (req, res) => {
        LEFT JOIN Penjual penj ON p.idPenjual = penj.idPenjual
        WHERE p.idPembeli = ?
          AND (
-           p.statusPesanan IN ('Menunggu Pembayaran', 'Menunggu Konfirmasi Penjual', 'Pesanan Diterima oleh Penjual', 'Sedang Disiapkan', 'Pesanan Disiapkan', 'Pesanan Diantar')
+           p.statusPesanan IN ('Menunggu Pembayaran', 'Menunggu Konfirmasi Penjual', 'Pesanan Diterima oleh Penjual', 'Sedang Disiapkan', 'Pesanan Disiapkan', 'Sedang Diantar', 'Pesanan Diantar', 'Menunggu Konfirmasi Pembeli')
            OR (p.statusPesanan = 'Dibatalkan Otomatis' AND p.tanggalPemesanan >= DATE_SUB(NOW(), INTERVAL 30 MINUTE))
          )
        ORDER BY p.idPesanan DESC

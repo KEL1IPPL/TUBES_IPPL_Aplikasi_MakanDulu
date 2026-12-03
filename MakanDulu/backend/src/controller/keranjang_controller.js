@@ -130,7 +130,8 @@ const tambahItemKeranjang = async (req, res) => {
     }
 
     const menu = menuRows[0];
-    if (menu.statusAktif === 0 || menu.statusAktif === false || Number(menu.stok ?? 10) <= 0) {
+    const stokTersedia = Number(menu.stok !== undefined && menu.stok !== null ? menu.stok : 10);
+    if (menu.statusAktif === 0 || menu.statusAktif === false || stokTersedia <= 0) {
       return res.status(400).json({
         success: false,
         message: `Menu "${menu.namaMenu}" sedang habis stoknya (nonaktif). Tidak dapat dimasukkan ke keranjang.`,
@@ -161,8 +162,15 @@ const tambahItemKeranjang = async (req, res) => {
     );
 
     const hargaSatuan = Math.round(Number(menu.harga));
+    const jumlahBaru = existing.length > 0 ? existing[0].jumlah + qtyTambah : qtyTambah;
+    if (jumlahBaru > stokTersedia) {
+      return res.status(400).json({
+        success: false,
+        message: `Stok "${menu.namaMenu}" hanya tersisa ${stokTersedia} porsi.`,
+      });
+    }
+
     if (existing.length > 0) {
-      const jumlahBaru = existing[0].jumlah + qtyTambah;
       const subtotalBaru = hargaSatuan * jumlahBaru;
       await db.execute(
         'UPDATE ItemKeranjang SET jumlah = ?, hargaSatuan = ?, subtotal = ? WHERE idItemKeranjang = ?',
@@ -230,14 +238,29 @@ const updateJumlahItemKeranjang = async (req, res) => {
     }
 
     const [menuRows] = await db.execute(
-      'SELECT idMenu, harga FROM Menu WHERE idMenu = ?',
+      'SELECT idMenu, namaMenu, harga, stok, statusAktif FROM Menu WHERE idMenu = ?',
       [idMenu]
     );
     if (menuRows.length === 0) {
       return res.status(404).json({ success: false, message: 'Menu tidak ditemukan.' });
     }
 
-    const hargaSatuan = Math.round(Number(menuRows[0].harga));
+    const menuDb = menuRows[0];
+    const stokTersedia = Number(menuDb.stok !== undefined && menuDb.stok !== null ? menuDb.stok : 10);
+    if (menuDb.statusAktif === 0 || menuDb.statusAktif === false || stokTersedia <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Menu "${menuDb.namaMenu}" sedang tidak tersedia (stok habis).`,
+      });
+    }
+    if (jumlahBaru > stokTersedia) {
+      return res.status(400).json({
+        success: false,
+        message: `Stok "${menuDb.namaMenu}" hanya tersisa ${stokTersedia} porsi.`,
+      });
+    }
+
+    const hargaSatuan = Math.round(Number(menuDb.harga));
     const subtotalBaru = hargaSatuan * jumlahBaru;
 
     const [existing] = await db.execute(

@@ -3,9 +3,11 @@ import { MenuItem, UserProfile } from '../types';
 import {
   getPesananPenjual,
   konfirmasiPesananPenjual,
+  perbaruiStatusPesananTracking,
   simulasiWaktuHabis,
   PenjualOrderItem,
 } from '../services/apiClient';
+import HalamanDetailPesanan from './halaman_detail_pesanan';
 
 interface HalamanDashboardPenjualProps {
   menuList: MenuItem[];
@@ -32,6 +34,7 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
 }) => {
   const [orders, setOrders] = useState<PenjualOrderItem[]>([]);
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
+  const [selectedDetailOrder, setSelectedDetailOrder] = useState<PenjualOrderItem | null>(null);
 
   const muatPesananPenjual = useCallback(async () => {
     try {
@@ -130,17 +133,73 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
     }
   };
 
+  /**
+   * Bottom Flow Sequence Diagram:
+   * Penjual -> halaman_dashboard_penjual: Mengubah status pesanan dari "Disiapkan" menjadi "Sedang Diantar"
+   * halaman_dashboard_penjual -> tracking_pesanan controller: Meminta pembaruan status pesanan terkini
+   */
+  const handleUbahStatusSedangDiantar = async (ord: PenjualOrderItem) => {
+    setConfirmingId(ord.idPesanan);
+    try {
+      const res = await perbaruiStatusPesananTracking(ord.idPesanan, 'Sedang Diantar');
+      if (showToast) {
+        showToast(
+          'Status Diperbarui: Sedang Diantar',
+          res.message || `Pesanan #${ord.orderNumber} kini berstatus "Sedang Diantar".`
+        );
+      }
+      await muatPesananPenjual();
+    } catch (err) {
+      if (showToast) {
+        showToast(
+          'Gagal Memperbarui Status',
+          err instanceof Error ? err.message : 'Gagal memperbarui status pesanan ke Sedang Diantar.',
+          true
+        );
+      }
+      await muatPesananPenjual();
+    } finally {
+      setConfirmingId(null);
+    }
+  };
+
   const pesananMenunggu = orders.filter((o) => o.statusPesanan === 'Menunggu Konfirmasi Penjual');
   const pesananDimasak = orders.filter((o) =>
     ['Sedang Disiapkan', 'Pesanan Diterima oleh Penjual', 'Pesanan Disiapkan'].includes(o.statusPesanan)
   );
-  const pesananDiantar = orders.filter((o) => o.statusPesanan === 'Pesanan Diantar');
+  const pesananDiantar = orders.filter((o) =>
+    ['Sedang Diantar', 'Pesanan Diantar'].includes(o.statusPesanan)
+  );
+  const pesananMenungguPembeli = orders.filter(
+    (o) => o.statusPesanan === 'Menunggu Konfirmasi Pembeli'
+  );
   const totalOmzet = orders
     .filter((o) => !String(o.statusPesanan).toLowerCase().includes('batal'))
     .reduce((acc, o) => acc + Number(o.totalPrice || 0), 0);
 
   const totalMenu = menuList.length;
   const availableMenu = menuList.filter((m) => m.isAvailable).length;
+
+  // Boundary halaman_detail_pesanan saat Penjual membuka detail pesanan sedang diantar / bukti pengantaran
+  if (selectedDetailOrder) {
+    const freshOrder =
+      orders.find((o) => o.idPesanan === selectedDetailOrder.idPesanan) || selectedDetailOrder;
+    return (
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 py-8">
+        <HalamanDetailPesanan
+          order={freshOrder}
+          onOrderUpdated={muatPesananPenjual}
+          onBack={() => setSelectedDetailOrder(null)}
+          showToast={
+            showToast ||
+            (() => {
+              // fallback no-op
+            })
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 py-8 space-y-6">
@@ -294,6 +353,189 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
         </div>
       )}
 
+      {/* Pesanan Sedang Disiapkan -> Ubah ke "Sedang Diantar" (Bottom Flow Tracking Diagram) */}
+      {pesananDimasak.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-extrabold text-[#111c2d] flex items-center gap-2">
+              <span className="material-symbols-outlined text-[#cc4900]">soup_kitchen</span>
+              <span>Pesanan Sedang Disiapkan ({pesananDimasak.length})</span>
+            </h2>
+            <span className="text-xs font-bold text-[#a33900] bg-[#fff2e6] px-3 py-1 rounded-full border border-[#ffdbcc]">
+              Siap ubah ke Sedang Diantar
+            </span>
+          </div>
+
+          {pesananDimasak.map((ord) => (
+            <div
+              key={ord.idPesanan}
+              className="bg-white rounded-3xl p-5 border-2 border-[#fdba74] shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+            >
+              <div className="space-y-2 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#fff2e6] text-[#a33900] font-black text-xs">
+                    #{ord.orderNumber}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#ffedd5] text-[#9a3412]">
+                    Disiapkan ({ord.statusPesanan})
+                  </span>
+                  <span className="text-xs font-bold text-[#111c2d]">
+                    Pembeli: {ord.customerName} ({ord.customerPhone})
+                  </span>
+                </div>
+
+                <div className="bg-[#f9f9ff] rounded-2xl p-3 border border-[#dee8ff] space-y-1">
+                  {ord.items.map((it, idx) => (
+                    <div key={idx} className="flex justify-between text-xs text-[#111c2d]">
+                      <span>
+                        <strong>{it.qty}x</strong> {it.name}
+                      </span>
+                      <span className="font-mono font-bold">
+                        Rp {Number(it.subtotal).toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="pt-1.5 border-t border-[#dee8ff] flex justify-between text-xs font-extrabold text-[#a33900]">
+                    <span>Total Pesanan</span>
+                    <span>Rp {Number(ord.totalPrice).toLocaleString('id-ID')}</span>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-[#5a4138]">
+                  <strong>Alamat:</strong> {ord.customerAddress}
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end justify-between gap-3 shrink-0 lg:w-64">
+                <div className="text-left lg:text-right">
+                  <span className="text-[10px] font-bold text-[#5a4138] uppercase tracking-wider block">
+                    Pembaruan Status Tracking
+                  </span>
+                  <span className="text-xs font-extrabold text-[#006c49]">
+                    Disiapkan → Sedang Diantar
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={confirmingId === ord.idPesanan}
+                  onClick={() => handleUbahStatusSedangDiantar(ord)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#a33900] hover:bg-[#cc4900] text-white text-xs font-bold shadow-sm transition-all flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-base">moped</span>
+                  <span>
+                    {confirmingId === ord.idPesanan ? 'Memperbarui...' : 'Ubah ke Sedang Diantar'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Pesanan Sedang Diantar -> Buka halaman_detail_pesanan & tekan "Pesanan Sampai/Unggah Bukti" */}
+      {pesananDiantar.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-extrabold text-[#111c2d] flex items-center gap-2">
+              <span className="material-symbols-outlined text-[#006c49]">moped</span>
+              <span>Pesanan Sedang Diantar ({pesananDiantar.length})</span>
+            </h2>
+            <span className="text-xs font-bold text-[#004d33] bg-[#6ffbbe]/40 px-3 py-1 rounded-full border border-[#6cf8bb]">
+              Siap Unggah Bukti Pengantaran
+            </span>
+          </div>
+
+          {pesananDiantar.map((ord) => (
+            <div
+              key={ord.idPesanan}
+              className="bg-white rounded-3xl p-5 border-2 border-[#6cf8bb] shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+            >
+              <div className="space-y-1.5 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#6ffbbe]/40 text-[#004d33] font-black text-xs">
+                    #{ord.orderNumber}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#d1fae5] text-[#065f46]">
+                    {ord.statusPesanan}
+                  </span>
+                  <span className="text-xs font-bold text-[#111c2d]">
+                    Pembeli: {ord.customerName} ({ord.customerPhone})
+                  </span>
+                </div>
+                <p className="text-xs text-[#5a4138]">
+                  {ord.items.map((it) => `${it.qty}x ${it.name}`).join(', ')} • Total:{' '}
+                  <strong className="text-[#a33900]">
+                    Rp {Number(ord.totalPrice).toLocaleString('id-ID')}
+                  </strong>
+                </p>
+                <p className="text-[11px] text-[#5a4138]">
+                  <strong>Alamat:</strong> {ord.customerAddress}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedDetailOrder(ord)}
+                className="px-5 py-3 rounded-xl bg-[#006c49] hover:bg-[#005236] text-white text-xs font-bold shadow-sm transition-all flex items-center justify-center gap-2 shrink-0"
+              >
+                <span className="material-symbols-outlined text-base">add_a_photo</span>
+                <span>Detail & Pesanan Sampai/Unggah Bukti</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Pesanan Menunggu Konfirmasi Pembeli */}
+      {pesananMenungguPembeli.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-extrabold text-[#111c2d] flex items-center gap-2">
+              <span className="material-symbols-outlined text-[#3730a3]">fact_check</span>
+              <span>Menunggu Konfirmasi Pembeli ({pesananMenungguPembeli.length})</span>
+            </h2>
+          </div>
+
+          {pesananMenungguPembeli.map((ord) => (
+            <div
+              key={ord.idPesanan}
+              className="bg-white rounded-3xl p-5 border border-[#c7d2fe] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-3.5">
+                {ord.podImageUrl && (
+                  <img
+                    src={ord.podImageUrl}
+                    alt="Bukti Pengantaran"
+                    className="w-14 h-14 rounded-2xl object-cover border border-[#c7d2fe] shrink-0"
+                  />
+                )}
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs font-black text-[#111c2d]">
+                      #{ord.orderNumber}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#e0e7ff] text-[#3730a3] text-[11px] font-bold">
+                      Menunggu Konfirmasi Pembeli
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#5a4138]">
+                    {ord.customerName} • Bukti foto pengantaran telah diunggah ke pembeli.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedDetailOrder(ord)}
+                className="px-4 py-2.5 rounded-xl bg-[#f0f3ff] hover:bg-[#dee8ff] text-[#111c2d] text-xs font-bold shrink-0"
+              >
+                Lihat Detail Pesanan
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* KPI Stats Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-3xl p-5 border border-[#dee8ff] shadow-2xs space-y-2">
@@ -316,10 +558,10 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
             Antrean Pesanan Aktif
           </span>
           <span className="text-2xl font-black text-[#825100]">
-            {pesananMenunggu.length + pesananDimasak.length + pesananDiantar.length} Pesanan
+            {pesananMenunggu.length + pesananDimasak.length + pesananDiantar.length + pesananMenungguPembeli.length} Pesanan
           </span>
           <span className="text-[11px] text-[#5a4138] block">
-            {pesananMenunggu.length} Baru, {pesananDimasak.length} Disiapkan, {pesananDiantar.length} Diantar
+            {pesananMenunggu.length} Baru, {pesananDimasak.length} Disiapkan, {pesananDiantar.length} Diantar, {pesananMenungguPembeli.length} Menunggu Pembeli
           </span>
         </div>
 

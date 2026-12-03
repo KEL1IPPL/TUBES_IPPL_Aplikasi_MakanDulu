@@ -152,7 +152,8 @@ const buatPesanan = async (req, res) => {
     const menuMap = new Map();
     menuRows.forEach((m) => menuMap.set(m.idMenu, m));
 
-    // Periksa apakah ada menu yang berstatus nonaktif (stok habis)
+    // Periksa ketersediaan status & kecukupan stok menu
+    const qtyPerMenu = new Map();
     for (const it of items) {
       const mId = typeof it.idMenu === 'number' ? it.idMenu : Number(String(it.idMenu || it.menuId || it.id).replace(/\D/g, ''));
       const menuDb = menuMap.get(mId);
@@ -164,10 +165,21 @@ const buatPesanan = async (req, res) => {
         });
       }
 
-      if (menuDb.statusAktif === 0 || menuDb.statusAktif === false || Number(menuDb.stok ?? 10) <= 0) {
+      const stokTersedia = Number(menuDb.stok !== undefined && menuDb.stok !== null ? menuDb.stok : 10);
+      if (menuDb.statusAktif === 0 || menuDb.statusAktif === false || stokTersedia <= 0) {
         return res.status(400).json({
           success: false,
           message: `Menu "${menuDb.namaMenu}" sedang habis stoknya (nonaktif). Hapus menu ini dari pesanan sebelum melanjutkan.`,
+        });
+      }
+
+      const reqQty = Math.max(1, Math.round(Number(it.qty || it.jumlah || 1)));
+      const totalReqQty = (qtyPerMenu.get(mId) || 0) + reqQty;
+      qtyPerMenu.set(mId, totalReqQty);
+      if (totalReqQty > stokTersedia) {
+        return res.status(400).json({
+          success: false,
+          message: `Stok menu "${menuDb.namaMenu}" hanya tersisa ${stokTersedia} porsi.`,
         });
       }
     }
@@ -553,10 +565,12 @@ const getStatusPesanan = async (req, res) => {
              TIMESTAMPDIFF(SECOND, NOW(), p.batasKonfirmasiAt) AS sisaDetikDb,
              p.dikonfirmasiAt, p.totalHarga, p.totalDiskon, p.kodeVoucher,
              b.idPembayaran, b.midtransOrderId, b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.tanggalPembayaran,
-             penj.namaToko, penj.alamatToko
+             penj.namaToko, penj.alamatToko,
+             bp.pathFile AS buktiPathFile, bp.catatanPengantaran AS buktiCatatanPengantaran, bp.diunggahPada AS buktiDiunggahPada
       FROM Pesanan p
       LEFT JOIN Pembayaran b ON p.idPesanan = b.idPesanan
       LEFT JOIN Penjual penj ON p.idPenjual = penj.idPenjual
+      LEFT JOIN bukti_pengantaran bp ON p.idPesanan = bp.idPesanan
       WHERE p.idPesanan = ?`;
 
     let [rows] = await db.execute(querySql, [idPesanan]);
@@ -635,6 +649,8 @@ const getStatusPesanan = async (req, res) => {
         batasKonfirmasiAt: batasIsoUtc,
         orderNumber: `MKD-${String(pesanan.idPesanan).padStart(5, '0')}`,
         remainingSeconds,
+        podImageUrl: pesanan.buktiPathFile || null,
+        catatanPengantaran: pesanan.buktiCatatanPengantaran || null,
         items,
       },
     });
@@ -659,11 +675,13 @@ const getRiwayatPesanan = async (req, res) => {
               p.statusPesanan, p.totalHarga, p.totalDiskon, p.kodeVoucher,
               b.idPembayaran, b.metodePembayaran, b.statusPembayaran, b.totalBayar,
               penj.namaToko, penj.alamatToko,
-              u.idUlasan, u.rating, u.komentar, u.fotoUlasan, u.tanggalUlasan
+              u.idUlasan, u.rating, u.komentar, u.fotoUlasan, u.tanggalUlasan,
+              bp.pathFile AS buktiPathFile, bp.catatanPengantaran AS buktiCatatanPengantaran
        FROM Pesanan p
        LEFT JOIN Pembayaran b ON p.idPesanan = b.idPesanan
        LEFT JOIN Penjual penj ON p.idPenjual = penj.idPenjual
        LEFT JOIN Ulasan u ON p.idPesanan = u.idPesanan
+       LEFT JOIN bukti_pengantaran bp ON p.idPesanan = bp.idPesanan
        WHERE p.idPembeli = ?
        ORDER BY p.idPesanan DESC`,
       [idPembeli]
@@ -711,7 +729,7 @@ const getRiwayatPesanan = async (req, res) => {
       const statusRaw = String(p.statusPesanan || '').toLowerCase();
       let statusMapped = 'dimasak';
       if (statusRaw.includes('selesai')) statusMapped = 'selesai';
-      else if (statusRaw.includes('antar')) statusMapped = 'diantar';
+      else if (statusRaw.includes('menunggu konfirmasi pembeli') || statusRaw.includes('antar')) statusMapped = 'diantar';
       else if (statusRaw.includes('siap') || statusRaw.includes('terima')) statusMapped = 'dimasak';
       else if (statusRaw.includes('batal')) statusMapped = 'batal';
 
@@ -754,6 +772,8 @@ const getRiwayatPesanan = async (req, res) => {
           };
         })(),
         kodeVoucher: p.kodeVoucher || null,
+        podImageUrl: p.buktiPathFile || null,
+        catatanPengantaran: p.buktiCatatanPengantaran || null,
         paymentMethod: (p.metodePembayaran || 'Midtrans').toLowerCase(),
         statusPembayaran: p.statusPembayaran || 'Belum Dibayar',
         address: {

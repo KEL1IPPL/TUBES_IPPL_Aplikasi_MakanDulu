@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MenuItem } from '../types';
+import apiClient from '../services/apiClient';
 
 interface HalamanDetailMenuProps {
   menu: MenuItem | null;
   isOpen: boolean;
   onClose: () => void;
-  onAddToCart: (menu: MenuItem, qty: number, notes?: string) => void;
+  onAddToCart: (menu: MenuItem, qty: number, notes?: string, alreadySyncedToDb?: boolean) => void;
   isStoreOpen?: boolean;
   showToast?: (title: string, message: string, isError?: boolean) => void;
+  buyerId?: number | string;
+  cartQtyForMenu?: number;
+  activeCartRestaurant?: string;
 }
 
 const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
@@ -16,22 +20,91 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
   onClose,
   onAddToCart,
   isStoreOpen = true,
+  showToast,
+  buyerId,
+  cartQtyForMenu = 0,
+  activeCartRestaurant,
 }) => {
   const [qty, setQty] = useState(1);
   const [cookingNotes, setCookingNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setQty(1);
+    setCookingNotes('');
+  }, [menu?.id, isOpen]);
 
   if (!isOpen || !menu) return null;
 
+  const sisaStokTersedia =
+    menu.stok !== undefined ? Math.max(0, menu.stok - cartQtyForMenu) : undefined;
+  const stokHabisUntukDitambah = sisaStokTersedia !== undefined && sisaStokTersedia <= 0;
+
   /**
-   * Flow 3 Sequence Diagram:
-   * Delegasikan penambahan & sinkronisasi ke handler keranjang utama agar tidak terjadi penulisan ganda ke DB.
+   * Flow Sequence Diagram Katalog (Pilih Menu -> Detail Menu -> Masukan ke Keranjang):
+   * 13. Pembeli -> halaman_detail_menu: klik tambahkan ke keranjang
+   * 14. halaman_detail_menu -> katalog_controller: masukan item ke keranjang
+   * 15-18. cek stok item -> tersedia -> tambahkan item ke Keranjang -> item ditambahkan
+   * 19. katalog_controller -> halaman_detail_menu: tampilkan pesan "Menu telah ditambahkan ke keranjang"
    */
-  const handleAdd = () => {
-    if (!menu.isAvailable || !isStoreOpen) return;
-    onAddToCart(menu, qty, cookingNotes.trim() || undefined);
-    setQty(1);
-    setCookingNotes('');
-    onClose();
+  const handleAdd = async () => {
+    if (!menu.isAvailable || !isStoreOpen || submitting) return;
+
+    if (sisaStokTersedia !== undefined && qty > sisaStokTersedia) {
+      if (showToast) {
+        showToast(
+          'Melebihi Stok Tersedia',
+          sisaStokTersedia === 0
+            ? `Semua stok "${menu.name}" (${menu.stok} porsi) sudah ada di keranjang Anda.`
+            : `Maksimal dapat menambah ${sisaStokTersedia} porsi lagi untuk "${menu.name}".`,
+          true
+        );
+      }
+      return;
+    }
+
+    // Jika keranjang saat ini berisi menu dari toko berbeda, biarkan konfirmasi ganti toko ditangani terlebih dahulu
+    const bedaResto =
+      Boolean(activeCartRestaurant) &&
+      activeCartRestaurant!.trim().toLowerCase() !== menu.restaurant.trim().toLowerCase();
+
+    if (bedaResto) {
+      onAddToCart(menu, qty, cookingNotes.trim() || undefined, false);
+      setQty(1);
+      setCookingNotes('');
+      onClose();
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await apiClient.masukanItemKeKeranjang(menu.id, qty, buyerId);
+      if (showToast) {
+        showToast('Berhasil Ditambahkan', res.message || 'Menu telah ditambahkan ke keranjang');
+      }
+      onAddToCart(menu, qty, cookingNotes.trim() || undefined, true);
+      setQty(1);
+      setCookingNotes('');
+      onClose();
+    } catch (err: any) {
+      const errMsg = err?.message || 'Gagal menambahkan menu ke keranjang.';
+      if (err?.status === 400) {
+        if (showToast) {
+          showToast('Tidak Dapat Ditambahkan', errMsg, true);
+        }
+        return;
+      }
+      // Fallback jika backend belum terhubung untuk data mock lokal
+      onAddToCart(menu, qty, cookingNotes.trim() || undefined, true);
+      if (showToast) {
+        showToast('Berhasil Ditambahkan', 'Menu telah ditambahkan ke keranjang');
+      }
+      setQty(1);
+      setCookingNotes('');
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -166,8 +239,15 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
               <span className="w-8 text-center text-xs font-black text-[#111c2d]">{qty}</span>
               <button
                 type="button"
-                disabled={!menu.isAvailable || !isStoreOpen || (menu.stok !== undefined && qty >= menu.stok)}
-                onClick={() => setQty((q) => (menu.stok !== undefined ? Math.min(menu.stok, q + 1) : q + 1))}
+                disabled={
+                  !menu.isAvailable ||
+                  !isStoreOpen ||
+                  stokHabisUntukDitambah ||
+                  (sisaStokTersedia !== undefined && qty >= sisaStokTersedia)
+                }
+                onClick={() =>
+                  setQty((q) => (sisaStokTersedia !== undefined ? Math.min(sisaStokTersedia, q + 1) : q + 1))
+                }
                 className="w-8 h-8 rounded-xl bg-white hover:bg-[#dee8ff] text-[#111c2d] font-black flex items-center justify-center text-sm shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 +
@@ -176,22 +256,26 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
 
             <button
               type="button"
-              disabled={!menu.isAvailable || !isStoreOpen}
+              disabled={!menu.isAvailable || !isStoreOpen || stokHabisUntukDitambah || submitting}
               onClick={handleAdd}
               className={`flex-1 py-3.5 px-6 rounded-2xl text-xs sm:text-sm font-bold shadow-md transition-all flex items-center justify-center gap-2 ${
-                menu.isAvailable && isStoreOpen
+                menu.isAvailable && isStoreOpen && !stokHabisUntukDitambah
                   ? 'bg-[#a33900] hover:bg-[#cc4900] text-white active:scale-95'
                   : 'bg-[#e0e0e0] text-[#757575] cursor-not-allowed'
               }`}
             >
               <span className="material-symbols-outlined text-base">
-                {menu.isAvailable && isStoreOpen ? 'shopping_bag' : 'block'}
+                {menu.isAvailable && isStoreOpen && !stokHabisUntukDitambah ? 'shopping_bag' : 'block'}
               </span>
               <span>
                 {!menu.isAvailable
-                  ? 'Stok Habis'
+                  ? 'Tambah ke Keranjang (Stok Habis)'
                   : !isStoreOpen
                   ? 'Toko Sedang Tutup'
+                  : stokHabisUntukDitambah
+                  ? 'Batas Stok Tercapai'
+                  : submitting
+                  ? 'Menambahkan...'
                   : `Tambah ke Pesanan • Rp ${(menu.price * qty).toLocaleString('id-ID')}`}
               </span>
             </button>

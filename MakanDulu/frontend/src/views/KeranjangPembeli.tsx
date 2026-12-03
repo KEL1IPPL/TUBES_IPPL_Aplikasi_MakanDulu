@@ -65,6 +65,14 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
   const updateQty = (id: string, delta: number) => {
     const target = cart.find((x) => x.id === id);
     if (target) {
+      if (delta > 0 && target.stok !== undefined && target.qty + delta > target.stok) {
+        showToast(
+          'Melebihi Stok Tersedia',
+          `Stok "${target.name}" hanya tersisa ${target.stok} porsi.`,
+          true
+        );
+        return;
+      }
       const nextQty = Math.max(0, target.qty + delta);
       apiClient.updateItemKeranjangByMenu(target.menuId || target.id, nextQty).catch((err) => {
         console.warn('Gagal sync perubahan jumlah keranjang:', err);

@@ -112,6 +112,12 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
       return;
     }
 
+    const existingSameStore = cart.find((x) => x.menuId === menu.id || x.name === menu.name);
+    if (menu.stok !== undefined && (existingSameStore?.qty || 0) + 1 > menu.stok) {
+      showToast('Melebihi Stok Tersedia', `Stok "${menu.name}" hanya tersisa ${menu.stok} porsi.`, true);
+      return;
+    }
+
     // Cek apakah keranjang saat ini berisi menu dari toko berbeda
     if (cart.length > 0) {
       const tokoSaatIni = cart[0].restaurant;

@@ -23,10 +23,14 @@ const ocrRoutes        = require('./routes/pembaca_foto');       // ← OCR doku
 const pemesananRoutes  = require('./routes/pemesanan_routes');   // ← Pemesanan & Checkout
 const pembayaranRoutes = require('./routes/pembayaran_routes');  // ← Midtrans Payment Gateway
 const pesananRoutes    = require('./routes/pesanan_routes');     // ← Konfirmasi Penjual, Timer & Notifikasi
+const trackingRoutes   = require('./routes/tracking_routes');    // ← Tracking Pesanan & Progress Bar
+const formBuktiPengantaranRoutes = require('./routes/form_bukti_pengantaran_routes'); // ← Bukti Pengantaran (POD)
 const keranjangRoutes  = require('./routes/keranjang_routes');   // ← Keranjang Pembeli
 const ulasanRoutes     = require('./routes/ulasan_routes');      // ← Ulasan & Rating Pesanan
+const laporanPenjualanRoutes = require('./routes/laporan_penjualan_routes');
 const { verifikasiMailer } = require('./services/mailtrap');
 const { pulihkanTimerSaatStartup } = require('./controller/timer_controller');
+const { mulaiSchedulerAutoComplete } = require('./controller/controller_auto_complete');
 
 if (!process.env.JWT_SECRET) {
     throw new Error('Konfigurasi JWT_SECRET belum diatur pada file .env.');
@@ -67,8 +71,11 @@ app.use('/api/halaman-preferensi-makanan', preferenceRoutes);
 app.use('/api/pemesanan',                  pemesananRoutes);
 app.use('/api/pembayaran',                 pembayaranRoutes);
 app.use('/api/pesanan',                    pesananRoutes);
+app.use('/api/tracking',                   trackingRoutes);
+app.use('/api/form-bukti-pengantaran',     formBuktiPengantaranRoutes);
 app.use('/api/keranjang',                  keranjangRoutes);
 app.use('/api/ulasan',                     ulasanRoutes);
+app.use('/api/laporan-penjualan',          laporanPenjualanRoutes);
 
 // Rute OCR dokumen legalitas penjual (KTP, NPWP, NIB)
 app.use('/api/dokumen',    ocrRoutes);
@@ -85,6 +92,7 @@ if (require.main === module) {
   app.listen(PORT, async () => {
     console.log(`Backend berjalan di http://localhost:${PORT}`);
     await pulihkanTimerSaatStartup();
+    mulaiSchedulerAutoComplete();
     try {
       await verifikasiMailer();
     } catch (error) {

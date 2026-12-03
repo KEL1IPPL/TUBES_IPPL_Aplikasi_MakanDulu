@@ -21,6 +21,7 @@ interface HalamanCheckoutProps {
   onOpenPreferenceModal?: () => void;
   storeList?: StoreProfile[];
   recommendedMenus?: MenuItem[];
+  buyerId?: number | string;
 }
 
 export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
@@ -38,6 +39,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   onOpenPreferenceModal,
   storeList,
   recommendedMenus,
+  buyerId,
 }) => {
   // Status pencarian dan penyaringan katalog sesuai alur Robustness
   const [kataKunciPencarian, setKataKunciPencarian] = useState('');
@@ -45,6 +47,8 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   const [sedangMencari, setSedangMencari] = useState(false);
   const [isModePencarian, setIsModePencarian] = useState(false);
   const [menuDetailTerpilih, setMenuDetailTerpilih] = useState<MenuItem | null>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRequestIdRef = useRef(0);
 
   /**
    * Flow 2 Sequence Diagram:
@@ -115,8 +119,16 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   const ubahJumlahMenu = (id: string, selisih: number) => {
     const target = cart.find((x) => x.id === id);
     if (target) {
+      if (selisih > 0 && target.stok !== undefined && target.qty + selisih > target.stok) {
+        showToast(
+          'Melebihi Stok Tersedia',
+          `Stok "${target.name}" hanya tersisa ${target.stok} porsi.`,
+          true
+        );
+        return;
+      }
       const jumlahBaru = Math.max(0, target.qty + selisih);
-      apiClient.updateItemKeranjangByMenu(target.menuId || target.id, jumlahBaru).catch((err) => {
+      apiClient.updateItemKeranjangByMenu(target.menuId || target.id, jumlahBaru, buyerId).catch((err) => {
         console.warn('Gagal sync perubahan jumlah keranjang:', err);
       });
     }
@@ -137,7 +149,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   const hapusMenuDariKeranjang = (id: string) => {
     const itemDihapus = cart.find((x) => x.id === id);
     if (itemDihapus) {
-      apiClient.updateItemKeranjangByMenu(itemDihapus.menuId || itemDihapus.id, 0).catch((err) => {
+      apiClient.updateItemKeranjangByMenu(itemDihapus.menuId || itemDihapus.id, 0, buyerId).catch((err) => {
         console.warn('Gagal menghapus item dari keranjang DB:', err);
       });
     }
@@ -147,60 +159,90 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
     }
   };
 
-  // Jalankan pencarian via katalog_controller (Alternative Flow #1 & #2)
-  const jalankanPencarian = async (query: string) => {
-    if (!query.trim()) {
+  // Jalankan pencarian via katalog_controller (Diagram Pencarian Normal & Salah Ketik / Preferensi)
+  const jalankanPencarian = async (query: string, silentToast = false) => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
       setIsModePencarian(false);
       setHasilPencarian(null);
       return;
     }
 
+    const requestId = ++searchRequestIdRef.current;
     setIsModePencarian(true);
     setSedangMencari(true);
 
     try {
-      const res = await apiClient.searchKatalog(query.trim(), filterKategoriAktif);
+      const res = await apiClient.searchKatalog(trimmed, filterKategoriAktif, buyerId);
+      if (requestId !== searchRequestIdRef.current) return;
       setHasilPencarian(res);
-      if (res.ditemukan) {
-        showToast('Pencarian Berhasil', `Ditemukan ${res.totalHasil ?? res.data.length} menu.`);
-      } else {
-        showToast('Menu Tidak Ditemukan', 'Menampilkan rekomendasi alternatif sesuai preferensi.', true);
+      if (!silentToast) {
+        if (res.ditemukan) {
+          showToast(
+            'Pencarian Berhasil',
+            res.isFuzzyMatch
+              ? `Menampilkan ${res.totalHasil ?? res.data.length} menu terdekat yang relevan.`
+              : `Ditemukan ${res.totalHasil ?? res.data.length} menu.`
+          );
+        } else {
+          showToast('Menu Tidak Ditemukan', 'Menampilkan rekomendasi alternatif sesuai preferensi.', true);
+        }
       }
     } catch (err) {
+      if (requestId !== searchRequestIdRef.current) return;
       console.error('Error saat pencarian katalog:', err);
-      showToast('Pencarian Gagal', 'Gagal memproses pencarian katalog ke backend.', true);
+      if (!silentToast) {
+        showToast('Pencarian Gagal', 'Gagal memproses pencarian katalog ke backend.', true);
+      }
     } finally {
-      setSedangMencari(false);
+      if (requestId === searchRequestIdRef.current) {
+        setSedangMencari(false);
+      }
     }
   };
 
   const resetPencarian = () => {
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchRequestIdRef.current++;
     setKataKunciPencarian('');
     setIsModePencarian(false);
     setHasilPencarian(null);
   };
 
   // Fungsi internal menambahkan item ke keranjang
-  const eksekusiTambahMenu = (menu: MenuItem, timpaKeranjang = false, qty = 1, notes?: string) => {
-    // Sinkronkan ke database Keranjang & ItemKeranjang (kosongkan dulu jika mengganti resto)
-    const syncDb = async () => {
-      try {
-        if (timpaKeranjang) {
-          await apiClient.kosongkanKeranjang();
+  const eksekusiTambahMenu = (
+    menu: MenuItem,
+    timpaKeranjang = false,
+    qty = 1,
+    notes?: string,
+    skipDbSync = false
+  ) => {
+    // Sinkronkan ke database Keranjang & ItemKeranjang (jika belum disinkronkan oleh HalamanDetailMenu)
+    if (!skipDbSync) {
+      const syncDb = async () => {
+        try {
+          if (timpaKeranjang) {
+            await apiClient.kosongkanKeranjang();
+          }
+          await apiClient.masukanItemKeKeranjang(menu.id, qty, buyerId);
+        } catch (err: any) {
+          if (err?.status === 400 && err?.message) {
+            showToast('Tidak Dapat Ditambahkan', err.message, true);
+          } else {
+            console.warn('Gagal sync menu ke database keranjang:', err);
+          }
         }
-        await apiClient.masukanItemKeKeranjang(menu.id, qty);
-      } catch (err) {
-        console.warn('Gagal sync menu ke database keranjang:', err);
-      }
-    };
-    syncDb();
+      };
+      syncDb();
+    }
 
     setCart((sebelumnya) => {
       const daftarDasar = timpaKeranjang ? [] : sebelumnya;
       const sudahAda = daftarDasar.find((x) => x.menuId === menu.id || x.name === menu.name);
       if (sudahAda) {
         return daftarDasar.map((x) =>
-          x.id === sudahAda.id ? { ...x, price: menu.price, qty: x.qty + qty, sublabel: notes || x.sublabel } : x
+          x.id === sudahAda.id ? { ...x, price: menu.price, stok: menu.stok, qty: x.qty + qty, sublabel: notes || x.sublabel } : x
         );
       }
       return [
@@ -219,11 +261,18 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
       ];
     });
 
-    showToast('Berhasil Ditambahkan', 'Menu telah ditambahkan ke keranjang');
+    if (!skipDbSync) {
+      showToast('Berhasil Ditambahkan', 'Menu telah ditambahkan ke keranjang');
+    }
   };
 
-  // Menambahkan menu dengan aturan 1 Pesanan = 1 Toko
-  const tambahMenuKeKeranjang = (menu: MenuItem, qty = 1, notes?: string) => {
+  // Menambahkan menu dengan aturan 1 Pesanan = 1 Toko & batas stok
+  const tambahMenuKeKeranjang = (
+    menu: MenuItem,
+    qty = 1,
+    notes?: string,
+    alreadySyncedToDb = false
+  ) => {
     if (!isStoreOpen) {
       showToast('Toko Sedang Tutup', `${menu.restaurant} sedang tutup dan tidak menerima pesanan saat ini.`, true);
       return;
@@ -247,7 +296,17 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
       }
     }
 
-    eksekusiTambahMenu(menu, false, qty, notes);
+    const existing = cart.find((x) => x.menuId === menu.id || x.name === menu.name);
+    if (!alreadySyncedToDb && menu.stok !== undefined && (existing?.qty || 0) + qty > menu.stok) {
+      showToast(
+        'Melebihi Stok Tersedia',
+        `Stok "${menu.name}" hanya tersisa ${menu.stok} porsi.`,
+        true
+      );
+      return;
+    }
+
+    eksekusiTambahMenu(menu, false, qty, notes, alreadySyncedToDb);
   };
 
   const konfirmasiGantiToko = () => {
@@ -508,13 +567,24 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
             searchQuery={kataKunciPencarian}
             onSearchChange={(q) => {
               setKataKunciPencarian(q);
-              jalankanPencarian(q);
+              if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+              if (!q.trim()) {
+                jalankanPencarian('');
+                return;
+              }
+              searchDebounceRef.current = setTimeout(() => {
+                jalankanPencarian(q, true);
+              }, 350);
             }}
             onResetSearch={resetPencarian}
             isSearching={sedangMencari}
             searchResult={hasilPencarian}
             onSelectMenu={(menu) => pilihMenuUntukDetail(menu)}
             onAddToCart={(menu) => tambahMenuKeKeranjang(menu)}
+            onOpenStoreProfile={(storeName) => {
+              resetPencarian();
+              onOpenStoreProfile && onOpenStoreProfile(storeName);
+            }}
             userPreferences={userPreferences}
           />
         </section>
@@ -645,13 +715,22 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                         Detail
                       </button>
                       {!item.isAvailable ? (
-                        <span className="px-3 py-1.5 rounded-xl bg-[#e0e0e0] text-[#757575] text-[11px] font-bold cursor-not-allowed">
-                          Stok Habis
-                        </span>
+                        <button
+                          type="button"
+                          disabled
+                          aria-disabled="true"
+                          className="px-3 py-1.5 rounded-xl bg-[#e0e0e0] text-[#757575] text-[11px] font-bold cursor-not-allowed opacity-80"
+                        >
+                          Tambah ke Keranjang
+                        </button>
                       ) : !isStoreOpen ? (
-                        <span className="text-[10px] font-bold text-[#ba1a1a] bg-[#ffdad6] px-2 py-1 rounded-lg">
+                        <button
+                          type="button"
+                          disabled
+                          className="text-[10px] font-bold text-[#ba1a1a] bg-[#ffdad6] px-2 py-1 rounded-lg cursor-not-allowed opacity-80"
+                        >
                           Toko Tutup
-                        </span>
+                        </button>
                       ) : (
                         <button
                           type="button"
@@ -985,7 +1064,10 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                 }`}
               >
                 <div>
-                  <div className="relative h-44 w-full rounded-2xl overflow-hidden mb-3.5 bg-[#f0f3ff]">
+                  <div
+                    onClick={() => pilihMenuUntukDetail(item)}
+                    className="relative h-44 w-full rounded-2xl overflow-hidden mb-3.5 bg-[#f0f3ff] cursor-pointer"
+                  >
                     <img
                       src={item.imageUrl}
                       alt={item.name}
@@ -1034,7 +1116,10 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                     </div>
                   </div>
 
-                  <h3 className="text-base font-bold text-[#111c2d] leading-snug line-clamp-1">
+                  <h3
+                    onClick={() => pilihMenuUntukDetail(item)}
+                    className="text-base font-bold text-[#111c2d] leading-snug line-clamp-1 cursor-pointer hover:text-[#cc4900] transition-colors"
+                  >
                     {item.name}
                   </h3>
                   <p className="text-xs text-[#5a4138] mt-1 line-clamp-2">
@@ -1063,13 +1148,22 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                       Detail
                     </button>
                     {!item.isAvailable ? (
-                      <span className="px-3.5 py-2 rounded-xl bg-[#e0e0e0] text-[#757575] text-xs font-bold">
-                        Stok Habis
-                      </span>
+                      <button
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        className="px-3 py-2 rounded-xl bg-[#e0e0e0] text-[#757575] text-xs font-bold cursor-not-allowed opacity-80"
+                      >
+                        Tambah ke Keranjang
+                      </button>
                     ) : !isStoreOpen ? (
-                      <span className="px-3 py-1.5 rounded-xl bg-[#ffdad6] text-[#ba1a1a] text-xs font-bold">
+                      <button
+                        type="button"
+                        disabled
+                        className="px-3 py-1.5 rounded-xl bg-[#ffdad6] text-[#ba1a1a] text-xs font-bold cursor-not-allowed opacity-80"
+                      >
                         Toko Tutup
-                      </span>
+                      </button>
                     ) : (
                       <button
                         type="button"
@@ -1148,12 +1242,19 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
     isOpen={menuDetailTerpilih !== null}
     menu={menuDetailTerpilih}
     onClose={() => setMenuDetailTerpilih(null)}
-    onAddToCart={(menu, qty, notes) => {
-      tambahMenuKeKeranjang(menu, qty, notes);
+    onAddToCart={(menu, qty, notes, alreadySyncedToDb) => {
+      tambahMenuKeKeranjang(menu, qty, notes, alreadySyncedToDb);
       setMenuDetailTerpilih(null);
     }}
     isStoreOpen={isStoreOpen}
     showToast={showToast}
+    buyerId={buyerId}
+    cartQtyForMenu={
+      menuDetailTerpilih
+        ? cart.find((c) => c.menuId === menuDetailTerpilih.id || c.name === menuDetailTerpilih.name)?.qty || 0
+        : 0
+    }
+    activeCartRestaurant={cart.length > 0 ? cart[0].restaurant : undefined}
   />
 </div>
   );

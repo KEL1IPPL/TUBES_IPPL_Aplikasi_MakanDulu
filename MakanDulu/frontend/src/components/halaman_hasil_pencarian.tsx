@@ -18,6 +18,7 @@ interface HalamanHasilPencarianProps {
   searchResult: SearchKatalogResponse | null;
   onSelectMenu: (menu: MenuItem) => void;
   onAddToCart?: (menu: MenuItem) => void;
+  onOpenStoreProfile?: (storeName: string) => void;
   userPreferences?: UserPreferences;
 }
 
@@ -29,6 +30,7 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
   searchResult,
   onSelectMenu,
   onAddToCart,
+  onOpenStoreProfile,
   userPreferences,
 }) => {
   return (
@@ -90,29 +92,64 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
 
       {/* Alternative Flow #1: Hasil Ditemukan */}
       {!isSearching && searchResult && searchResult.ditemukan && (
-        <div className="w-full bg-white rounded-3xl p-6 border border-[#dee8ff] shadow-sm">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-4 border-b border-[#f0f3ff] mb-6 gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#006c49] text-2xl">check_circle</span>
-                <h2 className="text-base font-extrabold text-[#111c2d]">
-                  Ditemukan {searchResult.totalHasil ?? searchResult.data.length} Menu
-                </h2>
+        <div className="space-y-6">
+          {searchResult.restoranCocok && searchResult.restoranCocok.length > 0 && (
+            <div className="w-full bg-white rounded-3xl p-5 border border-[#dee8ff] shadow-xs">
+              <div className="flex items-center gap-2 mb-3">
+                <span className="material-symbols-outlined text-[#a33900] text-lg">storefront</span>
+                <h3 className="text-sm font-extrabold text-[#111c2d]">
+                  Restoran yang Cocok ({searchResult.restoranCocok.length})
+                </h3>
               </div>
-              <p className="text-xs text-[#5a4138]">
-                Menampilkan menu makanan yang cocok dengan kata kunci{' '}
-                <span className="font-bold text-[#cc4900]">"{searchQuery}"</span>
-              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {searchResult.restoranCocok.map((store) => (
+                  <button
+                    key={store.id}
+                    type="button"
+                    onClick={() => onOpenStoreProfile && onOpenStoreProfile(store.name)}
+                    className="p-3 rounded-2xl bg-[#f9f9ff] hover:bg-[#ffdbce]/25 border border-[#dee8ff] hover:border-[#cc4900] transition-all flex items-center gap-3 text-left"
+                  >
+                    <img
+                      src={store.logoUrl}
+                      alt={store.name}
+                      className="w-11 h-11 rounded-xl object-cover border border-[#dee8ff]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="text-xs font-extrabold text-[#111c2d] block truncate">{store.name}</span>
+                      <span className="text-[11px] text-[#5a4138] block truncate">{store.address || store.cuisineType}</span>
+                    </div>
+                    <span className="text-xs font-bold text-[#a33900]">Lihat →</span>
+                  </button>
+                ))}
+              </div>
             </div>
+          )}
 
-            <button
-              type="button"
-              onClick={onResetSearch}
-              className="text-xs font-bold text-[#cc4900] hover:underline"
-            >
-              Hapus Filter & Tampilkan Semua Menu
-            </button>
-          </div>
+          <div className="w-full bg-white rounded-3xl p-6 border border-[#dee8ff] shadow-sm">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-4 border-b border-[#f0f3ff] mb-6 gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[#006c49] text-2xl">check_circle</span>
+                  <h2 className="text-base font-extrabold text-[#111c2d]">
+                    Ditemukan {searchResult.totalHasil ?? searchResult.data.length} Menu
+                  </h2>
+                </div>
+                <p className="text-xs text-[#5a4138]">
+                  {searchResult.isFuzzyMatch
+                    ? 'Menampilkan menu yang paling mendekati kata kunci Anda, diurutkan dari yang paling relevan untuk '
+                    : 'Menampilkan menu dan restoran yang cocok (diurutkan paling relevan) untuk '}
+                  <span className="font-bold text-[#cc4900]">"{searchQuery}"</span>
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={onResetSearch}
+                className="text-xs font-bold text-[#cc4900] hover:underline"
+              >
+                Hapus Filter & Tampilkan Semua Menu
+              </button>
+            </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {searchResult.data.map((menu) => (
@@ -196,9 +233,14 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                       Detail
                     </button>
                     {!menu.isAvailable ? (
-                      <span className="px-3 py-1.5 rounded-xl bg-[#e0e0e0] text-[#757575] text-xs font-bold cursor-not-allowed">
-                        Stok Habis
-                      </span>
+                      <button
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        className="px-3 py-1.5 rounded-xl bg-[#e0e0e0] text-[#757575] text-xs font-bold cursor-not-allowed opacity-80"
+                      >
+                        Tambah ke Keranjang
+                      </button>
                     ) : onAddToCart ? (
                       <button
                         type="button"
@@ -208,13 +250,14 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                         }}
                         className="px-3 py-1.5 rounded-xl bg-[#cc4900] hover:bg-[#a33900] text-white text-xs font-bold transition-all shadow-xs active:scale-95"
                       >
-                        + Pesan
+                        + Keranjang
                       </button>
                     ) : null}
                   </div>
                 </div>
               </div>
             ))}
+          </div>
           </div>
         </div>
       )}
@@ -340,9 +383,14 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                         Detail
                       </button>
                       {!menu.isAvailable ? (
-                        <span className="px-3 py-1.5 rounded-xl bg-[#e0e0e0] text-[#757575] text-xs font-bold cursor-not-allowed">
-                          Stok Habis
-                        </span>
+                        <button
+                          type="button"
+                          disabled
+                          aria-disabled="true"
+                          className="px-3 py-1.5 rounded-xl bg-[#e0e0e0] text-[#757575] text-xs font-bold cursor-not-allowed opacity-80"
+                        >
+                          Tambah ke Keranjang
+                        </button>
                       ) : onAddToCart ? (
                         <button
                           type="button"
@@ -352,7 +400,7 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                           }}
                           className="px-3 py-1.5 rounded-xl bg-[#cc4900] hover:bg-[#a33900] text-white text-xs font-bold transition-all shadow-xs active:scale-95"
                         >
-                          + Pesan
+                          + Keranjang
                         </button>
                       ) : null}
                     </div>

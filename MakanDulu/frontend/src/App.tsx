@@ -33,7 +33,7 @@ import { ModalPreferensi } from './components/ModalPreferensi';
 import { ModalProfil } from './components/ModalProfil';
 import { HalamanCheckout } from './views/HalamanCheckout';
 import { KeranjangPembeli } from './views/KeranjangPembeli';
-import { PelacakanPesanan } from './views/PelacakanPesanan';
+import { HalamanStatusPesananPembeli } from './components/halaman_status_pesanan_pembeli';
 import HalamanRiwayatPesanan from './components/halaman_riwayat_pesanan';
 import HalamanDashboardPenjual from './components/halaman_dashboard_penjual';
 import HalamanPesananPenjual from './components/halaman_pesanan_penjual';
@@ -180,58 +180,171 @@ useEffect(() => {
   }, [peranPengguna, tahapAplikasi]);
 
   // Main Flow Diagram Robustness: proses_katalog(preferensi_pembeli) -> ambil_preferensi + ambil_menu
+  // sekaligus Diagram Cek Status Menu: menu_controller -> cek status menu
+  const muatKatalogDanStatusMenu = async (idPembeli?: number | string) => {
+    try {
+      const [katalogRes, statusRes] = await Promise.allSettled([
+        apiClient.getKatalog(idPembeli),
+        apiClient.cekStatusMenu(),
+      ]);
+
+      const statusMap = new Map<string, { stok: number; isAvailable: boolean }>();
+      if (statusRes.status === 'fulfilled' && statusRes.value.success && Array.isArray(statusRes.value.data)) {
+        statusRes.value.data.forEach((s) => {
+          statusMap.set(s.id, { stok: s.stok, isAvailable: s.isAvailable });
+        });
+      }
+
+      const terapkanStatusMenu = (list: MenuItem[]): MenuItem[] => {
+        if (statusMap.size === 0) return list;
+        return list.map((item) => {
+          const st = statusMap.get(item.id);
+          return st ? { ...item, stok: st.stok, isAvailable: st.isAvailable } : item;
+        });
+      };
+
+      if (katalogRes.status === 'fulfilled' && katalogRes.value.success && katalogRes.value.data) {
+        const resData = katalogRes.value.data;
+        if (resData.menus && resData.menus.length > 0) {
+          const menusLive = terapkanStatusMenu(resData.menus);
+          setDaftarMenu(menusLive);
+          // Sinkronkan harga & ketersediaan item keranjang lokal terhadap katalog & status menu terkini
+          setKeranjang((prev) =>
+            prev.map((cartItem) => {
+              const live = menusLive.find(
+                (m: MenuItem) => m.id === cartItem.menuId || m.name === cartItem.name
+              );
+              return live
+                ? {
+                    ...cartItem,
+                    price: live.price,
+                    name: live.name,
+                    stok: live.stok,
+                    isAvailable: live.isAvailable,
+                  }
+                : cartItem;
+            })
+          );
+        } else if (statusMap.size > 0) {
+          setDaftarMenu((prev) => terapkanStatusMenu(prev));
+        }
+
+        if (resData.rekomendasi && resData.rekomendasi.length > 0) {
+          setDaftarRekomendasi(terapkanStatusMenu(resData.rekomendasi));
+        }
+        if (resData.tokoList && resData.tokoList.length > 0) {
+          setDaftarToko(resData.tokoList);
+        }
+        if (resData.preferensi) {
+          setProfilPengguna((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              preferences: {
+                tastes: resData.preferensi.rasaFavorit || prev.preferences?.tastes || ['pedas', 'gurih'],
+                categories: resData.preferensi.kategoriFavorit || prev.preferences?.categories || ['ayam_bebek'],
+                dietary: resData.preferensi.polaMakan || prev.preferences?.dietary || ['aman_lambung'],
+              },
+            };
+          });
+        }
+      } else if (statusMap.size > 0) {
+        setDaftarMenu((prev) => terapkanStatusMenu(prev));
+        setDaftarRekomendasi((prev) => terapkanStatusMenu(prev));
+      }
+    } catch (error) {
+      console.error('Gagal memuat katalog & status menu pembeli:', error);
+    }
+  };
+
+  // Implementasi Top Flow Sequence Diagram:
+  // Pembeli membuka menu "Pesanan Saya" -> halaman_status_pesanan -> tracking_pesanan_controller.getStatusPesanan
+  const muatPesananAktifPembeli = async (idPembeli?: number | string) => {
+    try {
+      const res = await apiClient.getPesananAktifTracking(idPembeli);
+      if (res.success && res.data) {
+        const d = res.data;
+        const statusRaw = String(d.statusPesanan || '').toLowerCase();
+        let mappedStatus: OrderRecord['status'] = 'menunggu_konfirmasi';
+        if (statusRaw.includes('menunggu pembayaran')) mappedStatus = 'menunggu_pembayaran';
+        else if (statusRaw.includes('menunggu konfirmasi pembeli')) mappedStatus = 'menunggu_konfirmasi_pembeli';
+        else if (statusRaw.includes('menunggu konfirmasi')) mappedStatus = 'menunggu_konfirmasi';
+        else if (statusRaw.includes('sedang disiapkan') || statusRaw.includes('disiapkan') || statusRaw.includes('diterima')) mappedStatus = 'dimasak';
+        else if (statusRaw.includes('antar')) mappedStatus = 'diantar';
+        else if (statusRaw.includes('selesai')) mappedStatus = 'selesai';
+        else if (statusRaw.includes('batal')) mappedStatus = 'auto_batal_10mnt';
+
+        const isCodOrder =
+          String(d.metodePembayaran || '').toUpperCase().includes('COD') &&
+          !String(d.metodePembayaran || '').toUpperCase().includes('NON-COD');
+
+        const mappedItems: CartItem[] = (d.items || []).map((it: any) => ({
+          id: `c-${it.idDetailPesanan}`,
+          menuId: `menu-${it.idMenu}`,
+          name: it.namaMenu,
+          price: Number(it.hargaSatuan),
+          qty: it.jumlah,
+          sublabel: it.modifier || 'Rasa Autentik',
+          restaurant: d.namaToko || 'Mitra MakanDulu',
+        }));
+        const itemsSubtotal = mappedItems.reduce((sum, it) => sum + it.price * it.qty, 0);
+        const totalBayarDb = Number(d.totalBayar ?? d.totalHarga ?? 0);
+        const diskonDb = Number(d.totalDiskon || 0);
+        const biayaTambahan = Math.max(0, totalBayarDb + diskonDb - itemsSubtotal);
+        const serviceFeeDb = biayaTambahan >= 2000 ? 2000 : 0;
+        const shippingFeeDb = Math.max(0, biayaTambahan - serviceFeeDb);
+
+        setPesananSaatIni({
+          id: `ord-${d.idPesanan}`,
+          idPesanan: d.idPesanan,
+          orderNumber: d.orderNumber || `MKD-${String(d.idPesanan).padStart(5, '0')}`,
+          midtransOrderId: d.midtransOrderId || undefined,
+          items: mappedItems,
+          subtotal: itemsSubtotal,
+          shippingFee: shippingFeeDb,
+          serviceFee: serviceFeeDb,
+          discount: diskonDb,
+          total: totalBayarDb,
+          kodeVoucher: d.kodeVoucher || null,
+          paymentMethod: isCodOrder ? 'cod' : 'ewallet',
+          selectedProvider: d.metodePembayaran || 'Midtrans',
+          statusPembayaran: d.statusPembayaran || undefined,
+          statusPesananDb: d.statusPesanan,
+          progressBar: d.progressBar,
+          batasKonfirmasiAt: d.batasKonfirmasiAt,
+          catatan: d.catatan || undefined,
+          address: {
+            label: 'Alamat Pengantaran',
+            street: d.alamatPengantaran || alamatTujuanSaatIni.street,
+            details: '',
+            notes: d.catatan || '',
+          },
+          status: mappedStatus,
+          orderTime: d.tanggalPemesanan
+            ? new Date(d.tanggalPemesanan).toLocaleTimeString('id-ID', {
+                hour: '2-digit',
+                minute: '2-digit',
+              }) + ' WIB'
+            : 'Baru saja',
+          estimatedDeliveryTime: '15-20 Menit',
+          driverName: 'Pak Ahmad Fauzi',
+          driverPhone: '0812-9876-5432',
+          driverPlate: 'B 4821 KOP',
+          driverRating: 4.9,
+          podImageUrl: d.podImageUrl || d.buktiPengantaran?.pathFile || POD_PHOTO_URL,
+          catatanPengantaran: d.buktiPengantaran?.catatanPengantaran || null,
+          merchantTimerSeconds: d.remainingSeconds ?? 600,
+        });
+      }
+    } catch {
+      // Abaikan gangguan sementara saat sinkronisasi tracking aktif
+    }
+  };
+
   useEffect(() => {
     if (peranPengguna !== 'Pembeli' || tahapAplikasi !== 'app') return;
 
-    apiClient
-      .getKatalog(profilPengguna?.id)
-      .then((response) => {
-        if (response.success && response.data) {
-          if (response.data.menus && response.data.menus.length > 0) {
-            const menusLive = response.data.menus;
-            setDaftarMenu(menusLive);
-            // Sinkronkan harga & ketersediaan item keranjang lokal terhadap katalog DB terkini
-            setKeranjang((prev) =>
-              prev.map((cartItem) => {
-                const live = menusLive.find(
-                  (m: MenuItem) => m.id === cartItem.menuId || m.name === cartItem.name
-                );
-                return live
-                  ? {
-                      ...cartItem,
-                      price: live.price,
-                      name: live.name,
-                      stok: live.stok,
-                      isAvailable: live.isAvailable,
-                    }
-                  : cartItem;
-              })
-            );
-          }
-          if (response.data.rekomendasi && response.data.rekomendasi.length > 0) {
-            setDaftarRekomendasi(response.data.rekomendasi);
-          }
-          if (response.data.tokoList && response.data.tokoList.length > 0) {
-            setDaftarToko(response.data.tokoList);
-          }
-          if (response.data.preferensi) {
-            setProfilPengguna((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                preferences: {
-                  tastes: response.data.preferensi.rasaFavorit || prev.preferences?.tastes || ['pedas', 'gurih'],
-                  categories: response.data.preferensi.kategoriFavorit || prev.preferences?.categories || ['ayam_bebek'],
-                  dietary: response.data.preferensi.polaMakan || prev.preferences?.dietary || ['aman_lambung'],
-                },
-              };
-            });
-          }
-        }
-      })
-      .catch((error) => {
-        console.error('Gagal memuat katalog pembeli dari backend:', error);
-      });
+    muatKatalogDanStatusMenu(profilPengguna?.id);
     // Sinkronisasi data keranjang dari database pembeli (tabel Keranjang & ItemKeranjang)
     apiClient
       .getKeranjang(profilPengguna?.id)
@@ -255,82 +368,8 @@ useEffect(() => {
         console.warn('Gagal memuat isi keranjang dari database:', err);
       });
 
-    // Sinkronisasi pesanan aktif Pembeli dari database saat login/reload
-    apiClient
-      .getPesananAktifPembeli(profilPengguna?.id)
-      .then((res) => {
-        if (res.success && res.data) {
-          const d = res.data;
-          const statusRaw = String(d.statusPesanan || '').toLowerCase();
-          let mappedStatus: OrderRecord['status'] = 'menunggu_konfirmasi';
-          if (statusRaw.includes('menunggu pembayaran')) mappedStatus = 'menunggu_pembayaran';
-          else if (statusRaw.includes('menunggu konfirmasi')) mappedStatus = 'menunggu_konfirmasi';
-          else if (statusRaw.includes('sedang disiapkan') || statusRaw.includes('disiapkan') || statusRaw.includes('diterima')) mappedStatus = 'dimasak';
-          else if (statusRaw.includes('antar')) mappedStatus = 'diantar';
-          else if (statusRaw.includes('batal')) mappedStatus = 'auto_batal_10mnt';
-
-          const isCodOrder =
-            String(d.metodePembayaran || '').toUpperCase().includes('COD') &&
-            !String(d.metodePembayaran || '').toUpperCase().includes('NON-COD');
-
-          const mappedItems: CartItem[] = (d.items || []).map((it: any) => ({
-            id: `c-${it.idDetailPesanan}`,
-            menuId: `menu-${it.idMenu}`,
-            name: it.namaMenu,
-            price: Number(it.hargaSatuan),
-            qty: it.jumlah,
-            sublabel: it.modifier || 'Rasa Autentik',
-            restaurant: d.namaToko || 'Mitra MakanDulu',
-          }));
-          const itemsSubtotal = mappedItems.reduce((sum, it) => sum + it.price * it.qty, 0);
-          const totalBayarDb = Number(d.totalBayar ?? d.totalHarga ?? 0);
-          const diskonDb = Number(d.totalDiskon || 0);
-          const biayaTambahan = Math.max(0, totalBayarDb + diskonDb - itemsSubtotal);
-          const serviceFeeDb = biayaTambahan >= 2000 ? 2000 : 0;
-          const shippingFeeDb = Math.max(0, biayaTambahan - serviceFeeDb);
-
-          setPesananSaatIni({
-            id: `ord-${d.idPesanan}`,
-            idPesanan: d.idPesanan,
-            orderNumber: d.orderNumber || `MKD-${String(d.idPesanan).padStart(5, '0')}`,
-            midtransOrderId: d.midtransOrderId,
-            items: mappedItems,
-            subtotal: itemsSubtotal,
-            shippingFee: shippingFeeDb,
-            serviceFee: serviceFeeDb,
-            discount: diskonDb,
-            total: totalBayarDb,
-            kodeVoucher: d.kodeVoucher || null,
-            paymentMethod: isCodOrder ? 'cod' : 'ewallet',
-            selectedProvider: d.metodePembayaran || 'Midtrans',
-            statusPembayaran: d.statusPembayaran,
-            statusPesananDb: d.statusPesanan,
-            batasKonfirmasiAt: d.batasKonfirmasiAt,
-            catatan: d.catatan,
-            address: {
-              label: 'Alamat Pengantaran',
-              street: d.alamatPengantaran || alamatTujuanSaatIni.street,
-              details: '',
-              notes: d.catatan || '',
-            },
-            status: mappedStatus,
-            orderTime: d.tanggalPemesanan
-              ? new Date(d.tanggalPemesanan).toLocaleTimeString('id-ID', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                }) + ' WIB'
-              : 'Baru saja',
-            estimatedDeliveryTime: '15-20 Menit',
-            driverName: 'Pak Ahmad Fauzi',
-            driverPhone: '0812-9876-5432',
-            driverPlate: 'B 4821 KOP',
-            driverRating: 4.9,
-            podImageUrl: POD_PHOTO_URL,
-            merchantTimerSeconds: d.remainingSeconds ?? 600,
-          });
-        }
-      })
-      .catch(() => {});
+    // Sinkronisasi pesanan aktif Pembeli dari database (tracking_pesanan_controller) saat login/reload
+    muatPesananAktifPembeli(profilPengguna?.id);
   }, [peranPengguna, tahapAplikasi, profilPengguna?.id]);
 
   // Notifikasi real-time (layanan_notifikasi -> Penjual & Pembeli)
@@ -712,6 +751,9 @@ useEffect(() => {
           setTabAktifPembeli(tab);
           if (tab === 'katalog') {
             setNamaTokoDilihat(null);
+            muatKatalogDanStatusMenu(profilPengguna?.id);
+          } else if (tab === 'tracking') {
+            muatPesananAktifPembeli(profilPengguna?.id);
           }
         }}
         activePenjualTab={tabAktifPenjual}
@@ -727,6 +769,8 @@ useEffect(() => {
             ? 'Menunggu Resto'
             : pesananSaatIni.status === 'dimasak'
             ? 'Sedang Disiapkan'
+            : pesananSaatIni.status === 'menunggu_konfirmasi_pembeli'
+            ? 'Menunggu Konfirmasi Anda'
             : pesananSaatIni.status === 'auto_batal_10mnt'
             ? 'Dibatalkan Otomatis'
             : pesananSaatIni.status === 'selesai'
@@ -802,6 +846,7 @@ useEffect(() => {
                   onOpenPreferenceModal={() => setModalPreferensiTerbuka(true)}
                   storeList={daftarToko}
                   recommendedMenus={daftarRekomendasi}
+                  buyerId={profilPengguna?.id}
                 />
               )
             )}
@@ -826,7 +871,7 @@ useEffect(() => {
             )}
 
             {tabAktifPembeli === 'tracking' && (
-              <PelacakanPesanan
+              <HalamanStatusPesananPembeli
                 currentOrder={pesananSaatIni}
                 onUpdateOrder={(upd) => setPesananSaatIni(upd)}
                 onNavigateToCatalog={() => {
@@ -963,6 +1008,7 @@ useEffect(() => {
           setProfilPengguna((sebelumnya) =>
             sebelumnya ? { ...sebelumnya, preferences: preferensiDiperbarui } : null
           );
+          await muatKatalogDanStatusMenu(profilPengguna?.id);
         }}
         showToast={tampilkanToast}
       />

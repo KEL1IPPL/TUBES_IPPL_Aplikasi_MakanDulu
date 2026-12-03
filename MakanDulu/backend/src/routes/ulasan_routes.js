@@ -4,6 +4,7 @@ const express = require('express');
 const router = express.Router();
 const {
   kirimUlasan,
+  getKonteksUlasan,
   getUlasanByPesanan,
   getUlasanByToko,
 } = require('../controller/ulasan_controller');
@@ -19,7 +20,10 @@ const autentikasiOpsional = (req, res, next) => {
 };
 
 // POST /api/ulasan -> Kirim ulasan dan rating pesanan (Langkah 3-5 use case)
-router.post('/', autentikasiOpsional, kirimUlasan);
+router.post('/', autentikasiJWT, kirimUlasan);
+
+// GET /api/ulasan/pesanan/:idPesanan/konteks -> Validasi kepemilikan dan ambil konteks form
+router.get('/pesanan/:idPesanan/konteks', autentikasiJWT, getKonteksUlasan);
 
 // GET /api/ulasan/pesanan/:idPesanan -> Cek apakah pesanan sudah diulas
 router.get('/pesanan/:idPesanan', autentikasiOpsional, getUlasanByPesanan);

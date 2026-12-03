@@ -12,6 +12,7 @@ const {
   toggleStatusMenu,
   hapusMenu,
   uploadFotoMenu,
+  cekStatusMenu,
 } = require('../controller/menu_controller');
 const { autentikasiJWT } = require('../middleware/autentikasiJWT');
 
@@ -48,6 +49,7 @@ const uploadMenu = multer({
 router.post('/upload-foto', autentikasiJWT, uploadMenu.single('fotoMenu'), uploadFotoMenu);
 
 router.get('/search', searchMenu);
+router.get('/status', cekStatusMenu);
 
 router.get('/', autentikasiJWT, getMenuPenjual);
 router.post('/', autentikasiJWT, tambahMenu);

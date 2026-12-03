@@ -84,12 +84,15 @@ const kirimNotifikasiPembaruanStatus = async ({
 }) => {
   const orderNumber = formatOrderNumber(idPesanan);
 
+  const isDiantar = String(statusBaru || '').toLowerCase().includes('antar');
   const notifPenjual = await simpanNotifikasi({
     penerimaRole: 'Penjual',
     idPenerima: idPenjual,
     idPesanan,
     judul: `Status Pesanan #${orderNumber} Diperbarui`,
-    pesan: `Konfirmasi berhasil. Status pesanan #${orderNumber} telah diperbarui menjadi "${statusBaru}" dan timer 10 menit telah dihentikan.`,
+    pesan: isDiantar
+      ? `Status pesanan #${orderNumber} berhasil diperbarui menjadi "${statusBaru}".`
+      : `Konfirmasi berhasil. Status pesanan #${orderNumber} telah diperbarui menjadi "${statusBaru}" dan timer 10 menit telah dihentikan.`,
     tipe: 'status_diperbarui',
   });
 
@@ -98,7 +101,9 @@ const kirimNotifikasiPembaruanStatus = async ({
     idPenerima: idPembeli,
     idPesanan,
     judul: `Pesanan #${orderNumber} ${statusBaru}`,
-    pesan: `${namaToko} telah menerima pesanan Anda! Status pesanan saat ini: "${statusBaru}".`,
+    pesan: isDiantar
+      ? `${namaToko} telah menyerahkan pesanan Anda ke kurir. Status pesanan saat ini: "${statusBaru}".`
+      : `${namaToko} telah menerima pesanan Anda! Status pesanan saat ini: "${statusBaru}".`,
     tipe: 'status_diperbarui',
   });
 
@@ -145,6 +150,75 @@ const kirimNotifikasiPembatalanOtomatis = async ({
   return { notifPembeli, notifPenjual };
 };
 
+/**
+ * Sequence Diagram Unggah Bukti Pengantaran:
+ * form_bukti_pengantaran_controller -> layanan_notifikasi: Kirim notifikasi status pesanan saat ini (Menunggu Konfirmasi Pembeli)
+ * layanan_notifikasi --> Penjual (& Pembeli): Mengirim notifikasi status pesanan saat ini (Menunggu Konfirmasi Pembeli)
+ */
+const kirimNotifikasiBuktiPengantaran = async ({
+  idPesanan,
+  idPenjual,
+  idPembeli,
+  namaToko = 'Resto Mitra',
+  statusBaru = 'Menunggu Konfirmasi Pembeli',
+}) => {
+  const orderNumber = formatOrderNumber(idPesanan);
+
+  const notifPenjual = await simpanNotifikasi({
+    penerimaRole: 'Penjual',
+    idPenerima: idPenjual,
+    idPesanan,
+    judul: `Bukti Pengantaran #${orderNumber} Terkirim`,
+    pesan: `Foto bukti pengantaran pesanan #${orderNumber} berhasil disimpan. Status pesanan saat ini: "${statusBaru}".`,
+    tipe: 'bukti_pengantaran',
+  });
+
+  const notifPembeli = await simpanNotifikasi({
+    penerimaRole: 'Pembeli',
+    idPenerima: idPembeli,
+    idPesanan,
+    judul: `Pesanan #${orderNumber} Sampai • ${statusBaru}`,
+    pesan: `${namaToko} telah mengunggah foto bukti pengantaran untuk pesanan #${orderNumber}. Status saat ini: "${statusBaru}". Mohon periksa pesanan & konfirmasi penerimaan.`,
+    tipe: 'bukti_pengantaran',
+  });
+
+  return { notifPenjual, notifPembeli };
+};
+
+const kirimNotifikasiPesananSelesai = async ({
+  idPesanan,
+  idPenjual,
+  idPembeli,
+  namaToko = 'Resto Mitra',
+  namaPembeli = 'Pembeli',
+  otomatis = false,
+}) => {
+  const orderNumber = formatOrderNumber(idPesanan);
+  const alasanSelesai = otomatis
+    ? 'Pesanan otomatis diselesaikan karena sudah 24 jam sejak bukti pengantaran diunggah.'
+    : 'Pembeli telah mengonfirmasi bahwa pesanan diterima.';
+
+  const notifPembeli = await simpanNotifikasi({
+    penerimaRole: 'Pembeli',
+    idPenerima: idPembeli,
+    idPesanan,
+    judul: `Pesanan #${orderNumber} Selesai`,
+    pesan: `${alasanSelesai} Terima kasih telah menggunakan MakanDulu. Anda dapat memberikan ulasan untuk ${namaToko}.`,
+    tipe: 'pesanan_selesai',
+  });
+
+  const notifPenjual = await simpanNotifikasi({
+    penerimaRole: 'Penjual',
+    idPenerima: idPenjual,
+    idPesanan,
+    judul: `Pesanan #${orderNumber} Selesai`,
+    pesan: `${namaPembeli} telah menyelesaikan pesanan dari ${namaToko}. Dana pembayaran yang memenuhi syarat telah diteruskan ke saldo penjual.`,
+    tipe: 'pesanan_selesai',
+  });
+
+  return { notifPembeli, notifPenjual };
+};
+
 const ambilNotifikasi = async ({ role, idUser, limit = 25 }) => {
   if (!role || !idUser) return [];
   const safeLimit = Math.min(50, Math.max(1, Number(limit) || 25));
@@ -181,6 +255,8 @@ module.exports = {
   simpanNotifikasi,
   kirimNotifikasiPesananMasuk,
   kirimNotifikasiPembaruanStatus,
+  kirimNotifikasiBuktiPengantaran,
+  kirimNotifikasiPesananSelesai,
   kirimNotifikasiPembatalanOtomatis,
   ambilNotifikasi,
   tandaiNotifikasiDibaca,

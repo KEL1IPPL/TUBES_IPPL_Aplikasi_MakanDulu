@@ -129,6 +129,20 @@ export interface NotifikasiItem {
   createdAt: string;
 }
 
+export interface TrackingProgressStep {
+  key: 'dibuat' | 'disiapkan' | 'diantar' | 'selesai';
+  label: string;
+  done: boolean;
+  active: boolean;
+}
+
+export interface TrackingProgressBar {
+  currentStage: string;
+  progressPersen: number;
+  isCancelled: boolean;
+  steps: TrackingProgressStep[];
+}
+
 export interface OrderRecord {
   id: string;
   idPesanan?: number;
@@ -146,6 +160,7 @@ export interface OrderRecord {
   selectedProvider?: string;
   statusPembayaran?: string;
   statusPesananDb?: string;
+  progressBar?: TrackingProgressBar;
   batasKonfirmasiAt?: string | null;
   catatan?: string;
   address: DeliveryAddress;
@@ -154,6 +169,7 @@ export interface OrderRecord {
     | 'menunggu_konfirmasi'
     | 'dimasak'
     | 'diantar'
+    | 'menunggu_konfirmasi_pembeli'
     | 'selesai'
     | 'dibatalkan'
     | 'ditolak_cod'
@@ -166,6 +182,7 @@ export interface OrderRecord {
   driverPlate: string;
   driverRating: number;
   podImageUrl?: string;
+  catatanPengantaran?: string | null;
   merchantTimerSeconds: number;
 }
 

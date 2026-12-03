@@ -377,6 +377,42 @@ const hapusMenu = async (req, res) => {
   }
 };
 
+// Cek status ketersediaan semua menu untuk dashboard Pembeli
+const cekStatusMenu = async (_req, res) => {
+  try {
+    const [rows] = await db.execute(
+      `SELECT idMenu, idPenjual, namaMenu, stok, statusAktif
+       FROM Menu
+       ORDER BY idMenu DESC`
+    );
+
+    const data = rows.map((m) => {
+      const stokVal = Number(m.stok !== undefined && m.stok !== null ? m.stok : 10);
+      const aktif = Boolean(m.statusAktif) && stokVal > 0;
+      return {
+        id: `menu-${m.idMenu}`,
+        idMenu: m.idMenu,
+        idPenjual: m.idPenjual,
+        namaMenu: m.namaMenu,
+        stok: stokVal,
+        statusAktif: Boolean(m.statusAktif),
+        isAvailable: aktif,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    console.error('[MenuController.cekStatusMenu] Error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Terjadi kesalahan saat memeriksa status ketersediaan menu.',
+    });
+  }
+};
+
 // Handler Upload File Foto Menu
 const uploadFotoMenu = (req, res) => {
   if (!req.file) {
@@ -406,4 +442,5 @@ module.exports = {
   toggleStatusMenu,
   hapusMenu,
   uploadFotoMenu,
+  cekStatusMenu,
 };

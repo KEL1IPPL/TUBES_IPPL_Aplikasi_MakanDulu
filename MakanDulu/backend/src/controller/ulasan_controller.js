@@ -12,170 +12,254 @@ const db = require('../config/db');
  * 5. Sistem menghitung ulang rata-rata rating menu & toko dan menampilkan pesan "Terima Kasih Atas Ulasan Anda".
  */
 
-// Helper parse tags & komentar
-const formatKomentarDenganTag = (komentar, tags) => {
-  let teks = (komentar || '').trim();
-  if (Array.isArray(tags) && tags.length > 0) {
-    const tagString = tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' ');
-    if (!teks.includes('#')) {
-      teks = `${teks} [Kelebihan: ${tags.join(', ')}]`;
-    }
-  }
-  return teks;
+const buatError = (statusCode, message) => {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
 };
 
-// 1. KIRIM ULASAN & RATING (LANGKAH 3, 4, 5)
+const validasiRating = (rating) => {
+  const ratingNum = Number(rating);
+  if (!Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) {
+    return { valid: false, message: 'Pilih jumlah bintang terlebih dahulu' };
+  }
+  return { valid: true, rating: ratingNum };
+};
+
+const formatKomentarDenganTag = (komentar, tags) => {
+  const teks = typeof komentar === 'string' ? komentar.trim() : '';
+  const tagsValid = Array.isArray(tags)
+    ? tags.filter((tag) => typeof tag === 'string').map((tag) => tag.trim()).filter(Boolean)
+    : [];
+  if (tagsValid.length === 0) return teks || null;
+  return teks ? `${teks} [Kelebihan: ${tagsValid.join(', ')}]` : `[Kelebihan: ${tagsValid.join(', ')}]`;
+};
+
 const kirimUlasan = async (req, res) => {
+  const idPembeli = Number(req.user?.id);
+  const idPesanan = Number(req.body?.idPesanan);
+  const validation = validasiRating(req.body?.rating);
+
+  if (req.user?.role !== 'Pembeli' || !Number.isSafeInteger(idPembeli) || idPembeli <= 0) {
+    return res.status(403).json({ success: false, message: 'Hanya Pembeli yang dapat mengirim ulasan.' });
+  }
+  if (!Number.isSafeInteger(idPesanan) || idPesanan <= 0) {
+    return res.status(400).json({ success: false, message: 'ID Pesanan wajib berupa angka positif.' });
+  }
+  if (!validation.valid) {
+    return res.status(400).json({ success: false, message: validation.message });
+  }
+
+  const komentar = formatKomentarDenganTag(req.body?.komentar, req.body?.tags);
+  if (komentar && komentar.length > 2000) {
+    return res.status(400).json({ success: false, message: 'Ulasan maksimal 2000 karakter.' });
+  }
+  const fotoUlasan =
+    typeof req.body?.fotoUlasan === 'string' && req.body.fotoUlasan.trim()
+      ? req.body.fotoUlasan.trim()
+      : null;
+
+  let connection;
   try {
-    const idPembeliToken = req.user?.id;
-    const {
-      idPesanan,
-      idPembeli: idPembeliBody,
-      rating,
-      komentar,
-      tags,
-      fotoUlasan,
-    } = req.body;
+    connection = await db.getConnection();
+    await connection.beginTransaction();
 
-    const idPembeli = idPembeliToken || idPembeliBody || 1;
-
-    // Validasi ID Pesanan
-    if (!idPesanan) {
-      return res.status(400).json({
-        success: false,
-        message: 'ID Pesanan wajib disertakan untuk memberikan ulasan.',
-      });
-    }
-
-    // Validasi Bintang Rating (1 - 5)
-    const ratingNum = Number(rating);
-    if (!ratingNum || ratingNum < 1 || ratingNum > 5) {
-      return res.status(400).json({
-        success: false,
-        message: 'Rating harus berupa angka antara 1 sampai 5 bintang.',
-      });
-    }
-
-    // Validasi Komentar Teks
-    const komentarTeks = formatKomentarDenganTag(komentar, tags);
-    if (!komentarTeks || komentarTeks.length < 3) {
-      return res.status(400).json({
-        success: false,
-        message: 'Ulasan teks wajib diisi minimal 3 karakter.',
-      });
-    }
-
-    // Periksa Keberadaan dan Status Pesanan (Pre-Kondisi: Pesanan Pembeli telah berstatus Selesai)
-    const [pesananRows] = await db.execute(
-      `SELECT idPesanan, idPembeli, idPenjual, statusPesanan 
-       FROM Pesanan 
-       WHERE idPesanan = ?`,
+    const [pesananRows] = await connection.execute(
+      `SELECT idPesanan, idPembeli, idPenjual, statusPesanan
+       FROM Pesanan
+       WHERE idPesanan = ?
+       FOR UPDATE`,
       [idPesanan]
     );
-
     if (pesananRows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: `Pesanan #${idPesanan} tidak ditemukan di sistem.`,
-      });
+      throw buatError(404, `Pesanan #${idPesanan} tidak ditemukan.`);
     }
 
     const pesanan = pesananRows[0];
-
-    // Cek apakah status pesanan selesai
-    const statusBiasa = String(pesanan.statusPesanan || '').toLowerCase();
-    const isSelesai = statusBiasa.includes('selesai');
-    if (!isSelesai) {
-      return res.status(400).json({
-        success: false,
-        message: 'Ulasan hanya dapat diberikan untuk pesanan yang telah berstatus Selesai.',
-      });
+    if (Number(pesanan.idPembeli) !== idPembeli) {
+      throw buatError(403, 'Anda tidak memiliki akses untuk mengulas pesanan ini.');
+    }
+    if (!String(pesanan.statusPesanan || '').toLowerCase().includes('selesai')) {
+      throw buatError(409, 'Ulasan hanya dapat diberikan untuk pesanan yang telah selesai.');
     }
 
-    // Cek apakah ulasan untuk pesanan ini sudah pernah dikirim sebelumnya
-    const [ulasanLama] = await db.execute(
-      `SELECT idUlasan FROM Ulasan WHERE idPesanan = ?`,
+    const [ulasanLama] = await connection.execute(
+      `SELECT idUlasan FROM Ulasan WHERE idPesanan = ? FOR UPDATE`,
       [idPesanan]
     );
-
-    let idUlasanHasil;
     if (ulasanLama.length > 0) {
-      // Perbarui ulasan jika sudah ada
-      idUlasanHasil = ulasanLama[0].idUlasan;
-      await db.execute(
-        `UPDATE Ulasan 
-         SET rating = ?, komentar = ?, fotoUlasan = ?, tanggalUlasan = NOW()
-         WHERE idUlasan = ?`,
-        [ratingNum, komentarTeks, fotoUlasan || null, idUlasanHasil]
-      );
-    } else {
-      // Simpan data rating dan ulasan baru ke Entity Ulasan (Langkah 4)
-      const [insertResult] = await db.execute(
-        `INSERT INTO Ulasan (idPembeli, idPesanan, rating, komentar, fotoUlasan, tanggalUlasan)
-         VALUES (?, ?, ?, ?, ?, NOW())`,
-        [idPembeli, idPesanan, ratingNum, komentarTeks, fotoUlasan || null]
-      );
-      idUlasanHasil = insertResult.insertId;
+      throw buatError(409, 'Pesanan ini sudah memiliki ulasan.');
     }
 
-    // --- LANGKAH 5: Menghitung ulang rata-rata rating menu & toko ---
-    // 5a. Hitung ulang rata-rata rating toko/mitra
-    const [tokoRatingRows] = await db.execute(
-      `SELECT ROUND(AVG(u.rating), 1) AS rataRataRatingToko, COUNT(u.idUlasan) AS totalUlasanToko
+    const [menuRows] = await connection.execute(
+      `SELECT DISTINCT dp.idMenu, m.namaMenu
+       FROM DetailPesanan dp
+       JOIN Menu m ON m.idMenu = dp.idMenu
+       WHERE dp.idPesanan = ?`,
+      [idPesanan]
+    );
+    if (menuRows.length === 0) {
+      throw buatError(409, 'Pesanan tidak memiliki menu yang dapat diberi ulasan.');
+    }
+
+    const [insertResult] = await connection.execute(
+      `INSERT INTO Ulasan (idPembeli, idPesanan, rating, komentar, fotoUlasan, tanggalUlasan)
+       VALUES (?, ?, ?, ?, ?, NOW())`,
+      [idPembeli, idPesanan, validation.rating, komentar, fotoUlasan]
+    );
+
+    const [tokoStatsRows] = await connection.execute(
+      `SELECT ROUND(AVG(u.rating), 2) AS rataRata, COUNT(u.idUlasan) AS totalUlasan
        FROM Ulasan u
-       JOIN Pesanan p ON u.idPesanan = p.idPesanan
+       JOIN Pesanan p ON p.idPesanan = u.idPesanan
        WHERE p.idPenjual = ?`,
       [pesanan.idPenjual]
     );
-
-    const rataRataRatingToko = Number(tokoRatingRows[0]?.rataRataRatingToko || ratingNum);
-    const totalUlasanToko = Number(tokoRatingRows[0]?.totalUlasanToko || 1);
-
-    // 5b. Hitung ulang rata-rata rating setiap menu dalam pesanan tersebut
-    const [menuRatingRows] = await db.execute(
-      `SELECT dp.idMenu, m.namaMenu,
-              ROUND(AVG(u.rating), 1) AS rataRataRatingMenu,
-              COUNT(DISTINCT u.idUlasan) AS totalUlasanMenu
-       FROM DetailPesanan dp
-       JOIN Menu m ON dp.idMenu = m.idMenu
-       LEFT JOIN DetailPesanan dp_all ON dp.idMenu = dp_all.idMenu
-       LEFT JOIN Ulasan u ON dp_all.idPesanan = u.idPesanan
-       WHERE dp.idPesanan = ?
-       GROUP BY dp.idMenu, m.namaMenu`,
-      [idPesanan]
+    const tokoStats = tokoStatsRows[0];
+    const rataRataToko = Number(tokoStats?.rataRata || 0);
+    const totalUlasanToko = Number(tokoStats?.totalUlasan || 0);
+    await connection.execute(
+      `UPDATE Penjual
+       SET ratingRataRata = ?, jumlahUlasan = ?
+       WHERE idPenjual = ?`,
+      [rataRataToko, totalUlasanToko, pesanan.idPenjual]
     );
 
-    // Menampilkan pesan sesuai spesifikasi use case: "Terima Kasih Atas Ulasan Anda"
+    const rekapMenu = [];
+    for (const menu of menuRows) {
+      const [menuStatsRows] = await connection.execute(
+        `SELECT ROUND(AVG(review.rating), 2) AS rataRata,
+                COUNT(review.idUlasan) AS totalUlasan
+         FROM Menu m
+         LEFT JOIN (
+           SELECT DISTINCT dp.idMenu, u.idUlasan, u.rating
+           FROM DetailPesanan dp
+           JOIN Ulasan u ON u.idPesanan = dp.idPesanan
+         ) review ON review.idMenu = m.idMenu
+         WHERE m.idMenu = ?
+         GROUP BY m.idMenu`,
+        [menu.idMenu]
+      );
+      const menuStats = menuStatsRows[0] || {};
+      const rataRataMenu = Number(menuStats.rataRata || 0);
+      const totalUlasanMenu = Number(menuStats.totalUlasan || 0);
+      await connection.execute(
+        `UPDATE Menu
+         SET ratingRataRata = ?, jumlahUlasan = ?
+         WHERE idMenu = ?`,
+        [rataRataMenu, totalUlasanMenu, menu.idMenu]
+      );
+      rekapMenu.push({
+        idMenu: menu.idMenu,
+        namaMenu: menu.namaMenu,
+        rataRata: rataRataMenu,
+        totalUlasan: totalUlasanMenu,
+      });
+    }
+
+    await connection.commit();
     return res.status(200).json({
       success: true,
       message: 'Terima Kasih Atas Ulasan Anda',
       data: {
-        idUlasan: idUlasanHasil,
-        idPesanan: Number(idPesanan),
+        idUlasan: insertResult.insertId,
+        idPesanan,
         idPenjual: pesanan.idPenjual,
-        rating: ratingNum,
-        komentar: komentarTeks,
-        fotoUlasan: fotoUlasan || null,
+        rating: validation.rating,
+        komentar,
+        fotoUlasan,
         rekapitulasiRating: {
           toko: {
             idPenjual: pesanan.idPenjual,
-            rataRata: rataRataRatingToko,
+            rataRata: rataRataToko,
             totalUlasan: totalUlasanToko,
           },
-          menu: menuRatingRows.map((r) => ({
-            idMenu: r.idMenu,
-            namaMenu: r.namaMenu,
-            rataRata: Number(r.rataRataRatingMenu || ratingNum),
-            totalUlasan: Number(r.totalUlasanMenu || 1),
-          })),
+          menu: rekapMenu,
         },
       },
     });
   } catch (error) {
+    if (connection) {
+      await connection.rollback().catch((rollbackError) => {
+        console.error('[UlasanController.kirimUlasan] Gagal membatalkan transaksi:', rollbackError);
+      });
+    }
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ success: false, message: 'Pesanan ini sudah memiliki ulasan.' });
+    }
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     console.error('[UlasanController.kirimUlasan] Error:', error);
     return res.status(500).json({
       success: false,
-      message: 'Gagal menyimpan rating dan ulasan: ' + error.message,
+      message: 'Gagal menyimpan rating dan ulasan.',
+    });
+  } finally {
+    if (connection) connection.release();
+  }
+};
+
+const getKonteksUlasan = async (req, res) => {
+  const idPembeli = Number(req.user?.id);
+  const idPesanan = Number(req.params.idPesanan);
+  if (req.user?.role !== 'Pembeli' || !Number.isSafeInteger(idPembeli) || idPembeli <= 0) {
+    return res.status(403).json({ success: false, message: 'Hanya Pembeli yang dapat membuka form ulasan.' });
+  }
+  if (!Number.isSafeInteger(idPesanan) || idPesanan <= 0) {
+    return res.status(400).json({ success: false, message: 'ID Pesanan wajib berupa angka positif.' });
+  }
+
+  try {
+    const [pesananRows] = await db.execute(
+      `SELECT p.idPesanan, p.idPembeli, p.idPenjual, p.statusPesanan,
+              penj.namaToko
+       FROM Pesanan p
+       JOIN Penjual penj ON penj.idPenjual = p.idPenjual
+       WHERE p.idPesanan = ? AND p.idPembeli = ?`,
+      [idPesanan, idPembeli]
+    );
+    if (pesananRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan.' });
+    }
+    const pesanan = pesananRows[0];
+    if (!String(pesanan.statusPesanan || '').toLowerCase().includes('selesai')) {
+      return res.status(409).json({ success: false, message: 'Form ulasan hanya tersedia untuk pesanan selesai.' });
+    }
+
+    const [menuRows] = await db.execute(
+      `SELECT DISTINCT m.idMenu, m.namaMenu, dp.jumlah, COALESCE(m.fotoUrl, m.foto) AS fotoUrl
+       FROM DetailPesanan dp
+       JOIN Menu m ON m.idMenu = dp.idMenu
+       WHERE dp.idPesanan = ?
+       ORDER BY m.namaMenu`,
+      [idPesanan]
+    );
+    const [ulasanRows] = await db.execute(
+      `SELECT idUlasan, rating, komentar, fotoUlasan, tanggalUlasan
+       FROM Ulasan
+       WHERE idPesanan = ?`,
+      [idPesanan]
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        idPesanan: pesanan.idPesanan,
+        idPenjual: pesanan.idPenjual,
+        statusPesanan: pesanan.statusPesanan,
+        orderNumber: `MKD-${String(pesanan.idPesanan).padStart(5, '0')}`,
+        namaToko: pesanan.namaToko,
+        items: menuRows,
+        sudahDiulas: ulasanRows.length > 0,
+        review: ulasanRows[0] || null,
+      },
+    });
+  } catch (error) {
+    console.error('[UlasanController.getKonteksUlasan] Error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal mengambil konteks pesanan untuk ulasan.',
     });
   }
 };
@@ -264,6 +348,7 @@ const getUlasanByToko = async (req, res) => {
 
 module.exports = {
   kirimUlasan,
+  getKonteksUlasan,
   getUlasanByPesanan,
   getUlasanByToko,
 };

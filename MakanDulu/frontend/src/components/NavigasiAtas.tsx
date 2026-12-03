@@ -269,7 +269,7 @@ export const Header: React.FC<HeaderProps> = ({
               }`}
             >
               <span className="material-symbols-outlined text-base">moped</span>
-              <span>Pengiriman</span>
+              <span>Pesanan Saya</span>
               {hasActiveOrder ? (
                 <span className="flex items-center gap-1 bg-[#6ffbbe] text-[#004d33] px-2 py-0.2 rounded-full text-[10px] font-extrabold animate-pulse">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#006c49]"></span>

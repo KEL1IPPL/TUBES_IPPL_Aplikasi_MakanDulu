@@ -14,6 +14,7 @@ const {
   getNotifikasiPengguna,
   tandaiNotifikasiDibaca,
 } = require('../controller/notif_pesananan_controller');
+const { proses_konfirmasi } = require('../controller/konfirmasi_pesanan_controller');
 const { autentikasiJWT } = require('../middleware/autentikasiJWT');
 
 const autentikasiOpsional = (req, res, next) => {
@@ -43,6 +44,9 @@ router.post('/:idPesanan/siap-diantar', autentikasiOpsional, tandaiPesananDianta
 
 // Pembeli konfirmasi diterima -> status "Pesanan Selesai" (atau tolak COD)
 router.post('/:idPesanan/selesai', autentikasiOpsional, selesaikanPesananPembeli);
+
+// Pembeli konfirmasi penerimaan melalui alur utama dan pencairan dana atomik
+router.post('/:idPesanan/konfirmasi-diterima', autentikasiJWT, proses_konfirmasi);
 
 // Simulasi Alternative Flow #1 Auto Cancel (timer_controller -> Waktu habis)
 router.post('/:idPesanan/simulasi-waktu-habis', autentikasiOpsional, simulasiWaktuHabis);

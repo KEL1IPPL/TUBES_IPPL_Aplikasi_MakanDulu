@@ -19,7 +19,9 @@ CREATE TABLE Penjual (
     alamatToko TEXT NOT NULL,
     NIB VARCHAR(13) NOT NULL UNIQUE,
     NPWP VARCHAR(21) NOT NULL UNIQUE,
-    KTP VARCHAR(16) NOT NULL UNIQUE
+    KTP VARCHAR(16) NOT NULL UNIQUE,
+    ratingRataRata DECIMAL(3,2) NOT NULL DEFAULT 0,
+    jumlahUlasan INT NOT NULL DEFAULT 0
 );
 
 CREATE TABLE Role (
@@ -46,6 +48,8 @@ CREATE TABLE Menu (
     foto TEXT,
     deskripsi TEXT,
     statusAktif BOOLEAN NOT NULL DEFAULT TRUE,
+    ratingRataRata DECIMAL(3,2) NOT NULL DEFAULT 0,
+    jumlahUlasan INT NOT NULL DEFAULT 0,
 
     CONSTRAINT fk_menu_penjual
         FOREIGN KEY (idPenjual) REFERENCES Penjual(idPenjual)
@@ -131,11 +135,17 @@ CREATE TABLE Pesanan (
     alamatPengantaran TEXT NOT NULL,
 
     statusPesanan ENUM(
+        'Menunggu Pembayaran',
         'Menunggu Konfirmasi Penjual',
         'Pesanan Diterima oleh Penjual',
+        'Sedang Disiapkan',
         'Pesanan Disiapkan',
+        'Sedang Diantar',
         'Pesanan Diantar',
-        'Pesanan Selesai'
+        'Menunggu Konfirmasi Pembeli',
+        'Pesanan Selesai',
+        'Dibatalkan',
+        'Dibatalkan Otomatis'
     ) NOT NULL DEFAULT 'Menunggu Konfirmasi Penjual',
 
     totalHarga DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -208,6 +218,35 @@ CREATE TABLE Pembayaran (
     CONSTRAINT chk_pembayaran_total CHECK (totalBayar >= 0)
 );
 
+CREATE TABLE SaldoPenjual (
+    idPenjual INT PRIMARY KEY,
+    saldo DECIMAL(14,2) NOT NULL DEFAULT 0,
+    diperbaruiPada DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_saldo_penjual
+        FOREIGN KEY (idPenjual) REFERENCES Penjual(idPenjual)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT chk_saldo_penjual CHECK (saldo >= 0)
+);
+
+CREATE TABLE PencairanPenjual (
+    idPencairan INT AUTO_INCREMENT PRIMARY KEY,
+    idPembayaran INT NOT NULL UNIQUE,
+    idPenjual INT NOT NULL,
+    jumlah DECIMAL(12,2) NOT NULL,
+    tanggalPencairan DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_pencairan_pembayaran
+        FOREIGN KEY (idPembayaran) REFERENCES Pembayaran(idPembayaran)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_pencairan_penjual
+        FOREIGN KEY (idPenjual) REFERENCES Penjual(idPenjual)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT chk_pencairan_jumlah CHECK (jumlah >= 0)
+);
+
+
 CREATE TABLE eWallet (
     idEwallet INT AUTO_INCREMENT PRIMARY KEY,
     idPembayaran INT NOT NULL UNIQUE,
@@ -247,7 +286,7 @@ CREATE TABLE Ulasan (
         ON UPDATE CASCADE ON DELETE CASCADE,
 
     CONSTRAINT chk_ulasan_rating CHECK (rating BETWEEN 1 AND 5),
-    CONSTRAINT uq_ulasan_pembeli_pesanan UNIQUE (idPembeli, idPesanan)
+    CONSTRAINT uq_ulasan_pesanan UNIQUE (idPesanan)
 );
 
 
