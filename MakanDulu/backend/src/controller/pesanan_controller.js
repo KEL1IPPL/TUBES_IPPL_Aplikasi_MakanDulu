@@ -4,6 +4,10 @@ const db = require('../config/db');
 const timerController = require('./timer_controller');
 const layananNotifikasi = require('../services/layanan_notifikasi');
 const konfirmasiPesananController = require('./konfirmasi_pesanan_controller');
+const {
+  tandaiReservasiStokTerpakai,
+  lepaskanReservasiStok,
+} = require('../services/layanan_reservasi_stok');
 
 /**
  * Control Object: pesanan_controller
@@ -30,8 +34,14 @@ const autoCancelPesanan = async (idPesanan) => {
   const id = Number(idPesanan);
   if (!id) return null;
 
+  let connection;
+  let transactionStarted = false;
+  let transactionFinished = false;
   try {
-    const [rows] = await db.execute(
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+    const [rows] = await connection.execute(
       `SELECT p.idPesanan, p.idPembeli, p.idPenjual, p.statusPesanan,
               b.metodePembayaran, b.statusPembayaran,
               pemb.nama AS namaPembeli,
@@ -40,20 +50,29 @@ const autoCancelPesanan = async (idPesanan) => {
        LEFT JOIN Pembayaran b ON p.idPesanan = b.idPesanan
        LEFT JOIN Pembeli pemb ON p.idPembeli = pemb.idPembeli
        LEFT JOIN Penjual penj ON p.idPenjual = penj.idPenjual
-       WHERE p.idPesanan = ?`,
+       WHERE p.idPesanan = ?
+       FOR UPDATE`,
       [id]
     );
 
-    if (rows.length === 0) return null;
+    if (rows.length === 0) {
+      await connection.commit();
+      transactionStarted = false;
+      transactionFinished = true;
+      return null;
+    }
     const pesanan = rows[0];
 
     // Hanya batalkan otomatis jika masih menunggu konfirmasi penjual
     if (pesanan.statusPesanan !== 'Menunggu Konfirmasi Penjual') {
+      await connection.commit();
+      transactionStarted = false;
+      transactionFinished = true;
       return { skipped: true, statusPesanan: pesanan.statusPesanan };
     }
 
     // 1. pesanan_controller -> Pesanan: Mengubah status pesanan menjadi "Dibatalkan Otomatis"
-    const [updateRes] = await db.execute(
+    const [updateRes] = await connection.execute(
       `UPDATE Pesanan
        SET statusPesanan = 'Dibatalkan Otomatis'
        WHERE idPesanan = ? AND statusPesanan = 'Menunggu Konfirmasi Penjual'`,
@@ -61,12 +80,21 @@ const autoCancelPesanan = async (idPesanan) => {
     );
 
     if (updateRes.affectedRows === 0) {
+      await connection.commit();
+      transactionStarted = false;
+      transactionFinished = true;
       return { skipped: true };
     }
 
     const isNonCodPaid =
       !isMetodeCOD(pesanan.metodePembayaran) &&
       pesanan.statusPembayaran === 'Pembayaran Berhasil';
+    if (!isNonCodPaid) {
+      await lepaskanReservasiStok(connection, id);
+    }
+    await connection.commit();
+    transactionStarted = false;
+    transactionFinished = true;
 
     // 2. pesanan_controller -> layanan_notifikasi:
     //    - Kirim notifikasi pembatalan pesanan secara otomatis ke pembeli
@@ -93,8 +121,13 @@ const autoCancelPesanan = async (idPesanan) => {
       statusPesanan: 'Dibatalkan Otomatis',
     };
   } catch (error) {
+    if (connection && transactionStarted && !transactionFinished) {
+      await connection.rollback();
+    }
     console.error('[pesanan_controller.autoCancelPesanan] Error:', error);
     return null;
+  } finally {
+    connection?.release();
   }
 };
 
@@ -175,14 +208,35 @@ const konfirmasi_pesanan = async (req, res) => {
       });
     }
 
-    // 1. pesanan_controller -> Pesanan: Mengubah status pesanan menjadi "Sedang Disiapkan"
-    await db.execute(
-      `UPDATE Pesanan
-       SET statusPesanan = 'Sedang Disiapkan',
-           dikonfirmasiAt = NOW()
-       WHERE idPesanan = ?`,
-      [idPesanan]
-    );
+    const connection = await db.getConnection();
+    let transactionStarted = false;
+    try {
+      await connection.beginTransaction();
+      transactionStarted = true;
+      const [updateResult] = await connection.execute(
+        `UPDATE Pesanan
+         SET statusPesanan = 'Sedang Disiapkan',
+             dikonfirmasiAt = NOW()
+         WHERE idPesanan = ? AND statusPesanan = 'Menunggu Konfirmasi Penjual'`,
+        [idPesanan]
+      );
+      if (updateResult.affectedRows === 0) {
+        await connection.rollback();
+        transactionStarted = false;
+        return res.status(409).json({
+          success: false,
+          message: 'Status pesanan berubah. Muat ulang daftar pesanan dan coba lagi.',
+        });
+      }
+      await tandaiReservasiStokTerpakai(connection, idPesanan);
+      await connection.commit();
+      transactionStarted = false;
+    } catch (error) {
+      if (transactionStarted) await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
 
     // 2. pesanan_controller -> timer_controller: stop_timer(idPesanan) -> "timer dihentikan"
     const timerResult = timerController.stop_timer(idPesanan);

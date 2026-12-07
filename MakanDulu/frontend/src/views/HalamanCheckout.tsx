@@ -329,6 +329,18 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
       return;
     }
 
+    const jumlahMelebihiStok = cart.find(
+      (item) => item.stok !== undefined && item.qty > item.stok
+    );
+    if (jumlahMelebihiStok) {
+      showToast(
+        'Stok Menu Berubah',
+        `Stok "${jumlahMelebihiStok.name}" sekarang ${jumlahMelebihiStok.stok} porsi. Kurangi jumlah di keranjang sebelum checkout.`,
+        true
+      );
+      return;
+    }
+
     if (!alamatTervalidasi) {
       showToast('Alamat Belum Diisi', 'Silakan tentukan alamat pengantaran yang valid.', true);
       onOpenAddressModal();
@@ -363,6 +375,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
           ongkir: biayaOngkir + biayaLayanan,
         },
         cart,
+        setCart,
         totalPayment: totalPembayaran,
         paymentMethod: metodePembayaranDipilih,
         providerLabel: namaPenyedia,

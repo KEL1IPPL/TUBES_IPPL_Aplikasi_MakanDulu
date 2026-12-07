@@ -1,10 +1,13 @@
+import type { Dispatch, SetStateAction } from 'react';
 import {
   CartItem,
   OrderSuccessMeta,
   PaymentMethod,
 } from '../types';
 import {
+  ApiError,
   buatPesanan,
+  cekStatusMenu,
   cekStatusPembayaran,
   konfirmasiPembayaranSelesai,
   PesananPayload,
@@ -13,6 +16,7 @@ import {
 interface JalankanCheckoutParams {
   payload: PesananPayload;
   cart: CartItem[];
+  setCart: Dispatch<SetStateAction<CartItem[]>>;
   totalPayment: number;
   paymentMethod: PaymentMethod;
   providerLabel: string;
@@ -34,6 +38,7 @@ interface JalankanCheckoutParams {
 export const jalankanCheckoutDanPembayaran = async ({
   payload,
   cart,
+  setCart,
   totalPayment,
   paymentMethod,
   providerLabel,
@@ -41,7 +46,42 @@ export const jalankanCheckoutDanPembayaran = async ({
   onFinishUi,
   showToast,
 }: JalankanCheckoutParams): Promise<void> => {
-  const response = await buatPesanan(payload);
+  let response: Awaited<ReturnType<typeof buatPesanan>>;
+  try {
+    response = await buatPesanan(payload);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      let stokDiperbarui = false;
+      try {
+        const statusMenu = await cekStatusMenu();
+        const stokPerMenu = new Map<number, (typeof statusMenu.data)[number]>();
+        statusMenu.data.forEach((menu) => stokPerMenu.set(Number(menu.idMenu), menu));
+        setCart((itemsSaatIni) =>
+          itemsSaatIni.map((item) => {
+            const idMenu = Number(String(item.menuId || item.id).replace(/\D/g, ''));
+            const statusMenuTerbaru = stokPerMenu.get(idMenu);
+            return {
+              ...item,
+              stok: statusMenuTerbaru ? Number(statusMenuTerbaru.stok) : 0,
+              isAvailable: statusMenuTerbaru?.isAvailable ?? false,
+            };
+          })
+        );
+        stokDiperbarui = true;
+      } catch (refreshError) {
+        console.error('Gagal memperbarui stok keranjang setelah checkout ditolak:', refreshError);
+      }
+
+      if (stokDiperbarui) {
+        throw new ApiError(
+          `${error.message} Stok terbaru sudah diperbarui di keranjang; sesuaikan jumlah sebelum mencoba lagi.`,
+          error.status,
+          error.responseBody
+        );
+      }
+    }
+    throw error;
+  }
   const {
     idPesanan,
     orderNumber,

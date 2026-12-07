@@ -115,6 +115,18 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
       return;
     }
 
+    const jumlahMelebihiStok = cart.find(
+      (item) => item.stok !== undefined && item.qty > item.stok
+    );
+    if (jumlahMelebihiStok) {
+      showToast(
+        'Stok Menu Berubah',
+        `Stok "${jumlahMelebihiStok.name}" sekarang ${jumlahMelebihiStok.stok} porsi. Kurangi jumlah di keranjang sebelum checkout.`,
+        true
+      );
+      return;
+    }
+
     if (!hasValidAddress) {
       setAlertNotice({
         type: 'error',
@@ -149,6 +161,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
           catatan: customerNotes,
         },
         cart,
+        setCart,
         totalPayment,
         paymentMethod: selectedPayment,
         providerLabel: provider,
@@ -273,6 +286,21 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
                       <span className="text-xs font-bold text-[#111c2d] mt-1 block">
                         Rp {item.price.toLocaleString('id-ID')} / porsi
                       </span>
+                      {item.stok !== undefined && (
+                        <span
+                          className={`text-xs font-semibold mt-1 block ${
+                            item.stok === 0 || item.qty > item.stok
+                              ? 'text-[#ba1a1a]'
+                              : 'text-[#5a4138]'
+                          }`}
+                        >
+                          {item.stok === 0
+                            ? 'Stok habis'
+                            : `Tersedia ${item.stok} porsi${
+                                item.qty > item.stok ? ` (di keranjang ${item.qty})` : ''
+                              }`}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-between sm:justify-end gap-4">

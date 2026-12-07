@@ -1,9 +1,18 @@
 'use strict';
 
 const db = require('../config/db');
-const { buatTransaksiSnap, cekStatusTransaksi } = require('../services/layanan_midtrans');
+const {
+  buatTransaksiSnap,
+  cekStatusTransaksi,
+  verifikasiNotifikasi,
+} = require('../services/layanan_midtrans');
 const timerController = require('./timer_controller');
 const layananNotifikasi = require('../services/layanan_notifikasi');
+const {
+  reservasiStokPesanan,
+  tandaiReservasiStokTerpakai,
+  batalkanPesananBelumDibayar,
+} = require('../services/layanan_reservasi_stok');
 const { autoCancelPesanan } = require('./pesanan_controller');
 
 const isMetodeCOD = (metode = '') => {
@@ -17,55 +26,107 @@ const isMetodeCOD = (metode = '') => {
  */
 const aktifkanPesananSetelahPembayaran = async (idPesanan) => {
   const id = Number(idPesanan);
-  const [rows] = await db.execute(
-    `SELECT p.idPesanan, p.idPenjual, p.idPembeli, p.statusPesanan, p.batasKonfirmasiAt, p.totalHarga,
-            b.metodePembayaran, b.statusPembayaran,
-            pemb.nama AS namaPembeli
-     FROM Pesanan p
-     LEFT JOIN Pembayaran b ON p.idPesanan = b.idPesanan
-     LEFT JOIN Pembeli pemb ON p.idPembeli = pemb.idPembeli
-     WHERE p.idPesanan = ?`,
-    [id]
-  );
+  const connection = await db.getConnection();
+  let shouldStartTimer = false;
+  let shouldNotifySeller = false;
+  let transactionStarted = false;
+  let transactionFinished = false;
 
-  if (rows.length === 0) return null;
-  const pesanan = rows[0];
+  try {
+    await connection.beginTransaction();
+    transactionStarted = true;
+    const [rows] = await connection.execute(
+      `SELECT p.idPesanan, p.idPenjual, p.idPembeli, p.statusPesanan, p.batasKonfirmasiAt, p.totalHarga,
+              b.metodePembayaran, b.statusPembayaran,
+              pemb.nama AS namaPembeli
+       FROM Pesanan p
+       JOIN Pembayaran b ON p.idPesanan = b.idPesanan
+       LEFT JOIN Pembeli pemb ON p.idPembeli = pemb.idPembeli
+       WHERE p.idPesanan = ?
+       FOR UPDATE`,
+      [id]
+    );
 
-  await db.execute(
-    `UPDATE Pembayaran
-     SET statusPembayaran = 'Pembayaran Berhasil', tanggalPembayaran = NOW()
-     WHERE idPesanan = ?`,
-    [id]
-  );
+    if (rows.length === 0) {
+      await connection.commit();
+      transactionStarted = false;
+      return null;
+    }
 
-  // Hanya teruskan ke Penjual jika sebelumnya masih menunggu pembayaran (mencegah duplikasi timer/notif)
-  if (pesanan.statusPesanan === 'Menunggu Pembayaran') {
-    await db.execute(
-      `UPDATE Pesanan
-       SET statusPesanan = 'Menunggu Konfirmasi Penjual',
-           batasKonfirmasiAt = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
+    const pesanan = rows[0];
+    if (
+      ['Kadaluarsa', 'Pembayaran Dibatalkan'].includes(pesanan.statusPembayaran) ||
+      ['Dibatalkan', 'Dibatalkan Otomatis'].includes(pesanan.statusPesanan)
+    ) {
+      await connection.commit();
+      transactionStarted = false;
+      return {
+        skipped: true,
+        statusPesanan: pesanan.statusPesanan,
+        statusPembayaran: pesanan.statusPembayaran,
+      };
+    }
+
+    await connection.execute(
+      `UPDATE Pembayaran
+       SET statusPembayaran = 'Pembayaran Berhasil', tanggalPembayaran = NOW()
        WHERE idPesanan = ?`,
       [id]
     );
 
-    timerController.start_timer(id, timerController.DURASI_KONFIRMASI_MS);
+    if (pesanan.statusPesanan === 'Menunggu Pembayaran') {
+      await connection.execute(
+        `UPDATE Pesanan
+         SET statusPesanan = 'Menunggu Konfirmasi Penjual',
+             batasKonfirmasiAt = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
+         WHERE idPesanan = ?`,
+        [id]
+      );
+      shouldStartTimer = true;
+      shouldNotifySeller = true;
+    } else if (
+      pesanan.statusPesanan === 'Menunggu Konfirmasi Penjual' &&
+      !pesanan.batasKonfirmasiAt
+    ) {
+      await connection.execute(
+        `UPDATE Pesanan
+         SET batasKonfirmasiAt = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
+         WHERE idPesanan = ?`,
+        [id]
+      );
+      shouldStartTimer = true;
+    }
 
-    await layananNotifikasi.kirimNotifikasiPesananMasuk({
-      idPesanan: id,
-      idPenjual: pesanan.idPenjual,
-      namaPembeli: pesanan.namaPembeli || 'Pembeli',
-      totalHarga: Number(pesanan.totalHarga),
-      metodePembayaran: pesanan.metodePembayaran || 'Midtrans',
-      isLunas: true,
-    });
-  } else if (pesanan.statusPesanan === 'Menunggu Konfirmasi Penjual' && !pesanan.batasKonfirmasiAt) {
-    await db.execute(
-      `UPDATE Pesanan
-       SET batasKonfirmasiAt = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
-       WHERE idPesanan = ?`,
-      [id]
-    );
-    timerController.start_timer(id, timerController.DURASI_KONFIRMASI_MS);
+    await tandaiReservasiStokTerpakai(connection, id);
+    await connection.commit();
+    transactionStarted = false;
+    transactionFinished = true;
+
+    if (shouldStartTimer) {
+      timerController.start_timer(id, timerController.DURASI_KONFIRMASI_MS);
+    }
+    if (shouldNotifySeller) {
+      try {
+        await layananNotifikasi.kirimNotifikasiPesananMasuk({
+          idPesanan: id,
+          idPenjual: pesanan.idPenjual,
+          namaPembeli: pesanan.namaPembeli || 'Pembeli',
+          totalHarga: Number(pesanan.totalHarga),
+          metodePembayaran: pesanan.metodePembayaran || 'Midtrans',
+          isLunas: true,
+        });
+      } catch (error) {
+        console.error(
+          `[aktifkanPesananSetelahPembayaran] Pesanan #${id} tersimpan, tetapi notifikasi penjual gagal:`,
+          error
+        );
+      }
+    }
+  } catch (error) {
+    if (transactionStarted && !transactionFinished) await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
 
   const [updated] = await db.execute(
@@ -144,44 +205,78 @@ const buatPesanan = async (req, res) => {
 
     // --- LANGKAH 11 & 12: Cek Stok Menu (Entity Menu) ---
     const placeholders = menuIds.map(() => '?').join(',');
+    await connection.beginTransaction();
+    transactionStarted = true;
     const [menuRows] = await connection.execute(
-      `SELECT idMenu, idPenjual, namaMenu, harga, stok, statusAktif FROM Menu WHERE idMenu IN (${placeholders})`,
+      `SELECT idMenu, idPenjual, namaMenu, harga, stok, statusAktif
+       FROM Menu
+       WHERE idMenu IN (${placeholders})
+       ORDER BY idMenu
+       FOR UPDATE`,
       menuIds
     );
 
     const menuMap = new Map();
     menuRows.forEach((m) => menuMap.set(m.idMenu, m));
 
-    // Periksa ketersediaan status & kecukupan stok menu
     const qtyPerMenu = new Map();
+    const itemMenuIds = [];
     for (const it of items) {
       const mId = typeof it.idMenu === 'number' ? it.idMenu : Number(String(it.idMenu || it.menuId || it.id).replace(/\D/g, ''));
       const menuDb = menuMap.get(mId);
 
       if (!menuDb) {
+        await connection.rollback();
+        transactionStarted = false;
         return res.status(404).json({
           success: false,
           message: `Menu dengan ID ${mId} tidak ditemukan di sistem.`,
         });
       }
 
-      const stokTersedia = Number(menuDb.stok !== undefined && menuDb.stok !== null ? menuDb.stok : 10);
-      if (menuDb.statusAktif === 0 || menuDb.statusAktif === false || stokTersedia <= 0) {
+      const jumlah = Number(it.qty ?? it.jumlah ?? 1);
+      if (!Number.isSafeInteger(jumlah) || jumlah <= 0) {
+        await connection.rollback();
+        transactionStarted = false;
         return res.status(400).json({
           success: false,
-          message: `Menu "${menuDb.namaMenu}" sedang habis stoknya (nonaktif). Hapus menu ini dari pesanan sebelum melanjutkan.`,
+          message: `Jumlah menu "${menuDb.namaMenu}" harus berupa bilangan bulat positif.`,
         });
       }
 
-      const reqQty = Math.max(1, Math.round(Number(it.qty || it.jumlah || 1)));
-      const totalReqQty = (qtyPerMenu.get(mId) || 0) + reqQty;
-      qtyPerMenu.set(mId, totalReqQty);
-      if (totalReqQty > stokTersedia) {
-        return res.status(400).json({
-          success: false,
-          message: `Stok menu "${menuDb.namaMenu}" hanya tersisa ${stokTersedia} porsi.`,
-        });
-      }
+      itemMenuIds.push({ idMenu: mId, jumlah });
+      qtyPerMenu.set(mId, (qtyPerMenu.get(mId) || 0) + jumlah);
+    }
+
+    const konflikStok = [...qtyPerMenu.entries()]
+      .map(([idMenu, jumlahDiminta]) => {
+        const menu = menuMap.get(idMenu);
+        const stokTersedia = Number(menu.stok ?? 0);
+        return {
+          idMenu,
+          namaMenu: menu.namaMenu,
+          jumlahDiminta,
+          stokTersedia,
+          tersedia: Number(menu.statusAktif) === 1 && stokTersedia >= jumlahDiminta,
+        };
+      })
+      .filter((menu) => !menu.tersedia);
+
+    if (konflikStok.length > 0) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(409).json({
+        success: false,
+        code: 'STOCK_INSUFFICIENT',
+        message: konflikStok
+          .map((menu) =>
+            menu.stokTersedia <= 0
+              ? `Menu "${menu.namaMenu}" sudah habis.`
+              : `Stok "${menu.namaMenu}" tersisa ${menu.stokTersedia} porsi, sedangkan Anda meminta ${menu.jumlahDiminta}.`
+          )
+          .join(' '),
+        data: { items: konflikStok },
+      });
     }
 
     // Tentukan idPenjual dari hidangan yang dipesan
@@ -189,10 +284,9 @@ const buatPesanan = async (req, res) => {
 
     // Hitung subtotal item dari harga resmi database
     let totalHargaItem = 0;
-    const detailItems = items.map((it) => {
-      const mId = typeof it.idMenu === 'number' ? it.idMenu : Number(String(it.idMenu || it.menuId || it.id).replace(/\D/g, ''));
+    const detailItems = items.map((it, index) => {
+      const { idMenu: mId, jumlah: qty } = itemMenuIds[index];
       const menuDb = menuMap.get(mId);
-      const qty = Math.max(1, Math.round(Number(it.qty || it.jumlah || 1)));
       const hargaSatuan = Math.round(Number(menuDb.harga));
       const subtotal = hargaSatuan * qty;
       totalHargaItem += subtotal;
@@ -205,10 +299,6 @@ const buatPesanan = async (req, res) => {
         subtotal,
       };
     });
-
-    // Mulai transaksi database sebelum memperbarui kuota voucher & pesanan
-    await connection.beginTransaction();
-    transactionStarted = true;
 
     // --- LANGKAH 13 & 14: Validasi Voucher (Entity Voucher) ---
     let idVoucher = null;
@@ -276,6 +366,31 @@ const buatPesanan = async (req, res) => {
 
     const idPesanan = pesananResult.insertId;
     const orderId = `MD-${idPesanan}-${Date.now().toString().slice(-6)}`;
+
+    const konflikReservasi = await reservasiStokPesanan(connection, idPesanan, qtyPerMenu);
+    if (konflikReservasi) {
+      const menu = menuMap.get(konflikReservasi.idMenu);
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(409).json({
+        success: false,
+        code: 'STOCK_INSUFFICIENT',
+        message: menu
+          ? `Stok "${menu.namaMenu}" baru saja berubah. Muat ulang keranjang dan sesuaikan jumlah sebelum checkout.`
+          : 'Stok menu baru saja berubah. Muat ulang keranjang sebelum checkout.',
+        data: {
+          items: [
+            {
+              idMenu: konflikReservasi.idMenu,
+              namaMenu: menu?.namaMenu || 'Menu',
+              jumlahDiminta: qtyPerMenu.get(konflikReservasi.idMenu),
+              stokTersedia: Number(menu?.stok ?? 0),
+              tersedia: false,
+            },
+          ],
+        },
+      });
+    }
 
     // --- LANGKAH 17–20: Simpan Detail Pesanan dari Keranjang (Entity DetailPesanan) ---
     for (const d of detailItems) {
@@ -378,6 +493,10 @@ const buatPesanan = async (req, res) => {
       }
     }
 
+    if (!isCOD && totalBayar === 0) {
+      await tandaiReservasiStokTerpakai(connection, idPesanan);
+    }
+
     // Commit transaksi pesanan ke database
     await connection.commit();
     transactionCommitted = true;
@@ -401,14 +520,21 @@ const buatPesanan = async (req, res) => {
       const sisaDetik = Number(batasRows[0]?.sisaDetikDb ?? 600);
       batasKonfirmasiAt = new Date(Date.now() + sisaDetik * 1000).toISOString();
       timerController.start_timer(idPesanan, timerController.DURASI_KONFIRMASI_MS);
-      await layananNotifikasi.kirimNotifikasiPesananMasuk({
-        idPesanan,
-        idPenjual,
-        namaPembeli: pembeli.nama,
-        totalHarga: totalBayar,
-        metodePembayaran,
-        isLunas: false,
-      });
+      try {
+        await layananNotifikasi.kirimNotifikasiPesananMasuk({
+          idPesanan,
+          idPenjual,
+          namaPembeli: pembeli.nama,
+          totalHarga: totalBayar,
+          metodePembayaran,
+          isLunas: false,
+        });
+      } catch (notificationError) {
+        console.error(
+          `[buatPesanan] Pesanan COD #${idPesanan} tersimpan, tetapi notifikasi penjual gagal:`,
+          notificationError
+        );
+      }
     }
 
     // --- LANGKAH 27: Menampilkan Halaman Pembayaran ---
@@ -457,8 +583,16 @@ const buatPesanan = async (req, res) => {
 // 2. WEBHOOK NOTIFIKASI MIDTRANS (LANGKAH 29–34)
 const notifikasiMidtrans = async (req, res) => {
   try {
-    const notif = req.body;
-    console.log('[Midtrans Webhook] Menerima notifikasi:', notif);
+    let notif;
+    try {
+      notif = await verifikasiNotifikasi(req.body);
+    } catch (error) {
+      console.error('[Midtrans Webhook] Verifikasi notifikasi gagal:', error.message);
+      return res.status(401).json({
+        success: false,
+        message: 'Notifikasi Midtrans tidak valid.',
+      });
+    }
 
     const orderId = notif.order_id;
     const transactionStatus = notif.transaction_status;
@@ -482,23 +616,20 @@ const notifikasiMidtrans = async (req, res) => {
     if ((transactionStatus === 'capture' && fraudStatus === 'accept') || transactionStatus === 'settlement') {
       // --- LANGKAH 30–34: Pembayaran Non-COD Berhasil -> teruskan ke penjual & mulai timer 10 menit ---
       const aktif = await aktifkanPesananSetelahPembayaran(idPesanan);
-      statusBaruPembayaran = 'Pembayaran Berhasil';
+      statusBaruPembayaran = aktif?.statusPembayaran || 'Pembayaran Berhasil';
       statusBaruPesanan = aktif?.statusPesanan || 'Menunggu Konfirmasi Penjual';
     } else if (['cancel', 'deny', 'expire'].includes(transactionStatus)) {
-      statusBaruPembayaran = transactionStatus === 'expire' ? 'Kadaluarsa' : 'Pembayaran Dibatalkan';
-      statusBaruPesanan = 'Dibatalkan';
-      await db.execute(
-        `UPDATE Pembayaran SET statusPembayaran = ?, tanggalPembayaran = NOW() WHERE idPesanan = ?`,
-        [statusBaruPembayaran, idPesanan]
+      const pembatalan = await batalkanPesananBelumDibayar(
+        idPesanan,
+        transactionStatus === 'expire' ? 'Kadaluarsa' : 'Pembayaran Dibatalkan'
       );
-      await db.execute(
-        `UPDATE Pesanan SET statusPesanan = 'Dibatalkan' WHERE idPesanan = ?`,
-        [idPesanan]
-      );
+      statusBaruPembayaran = pembatalan.statusPembayaran || null;
+      statusBaruPesanan = pembatalan.statusPesanan || null;
     } else if (transactionStatus === 'pending') {
       statusBaruPembayaran = 'Menunggu Pembayaran';
       await db.execute(
-        `UPDATE Pembayaran SET statusPembayaran = ? WHERE idPesanan = ?`,
+        `UPDATE Pembayaran SET statusPembayaran = ?
+         WHERE idPesanan = ? AND statusPembayaran = 'Menunggu Pembayaran'`,
         [statusBaruPembayaran, idPesanan]
       );
     }
@@ -587,29 +718,26 @@ const getStatusPesanan = async (req, res) => {
       pesanan.statusPembayaran === 'Menunggu Pembayaran' &&
       pesanan.midtransOrderId
     ) {
+      let tx;
       try {
-        const tx = await cekStatusTransaksi(pesanan.midtransOrderId);
-        const txStatus = tx?.transaction_status;
-        const fraud = tx?.fraud_status;
+        tx = await cekStatusTransaksi(pesanan.midtransOrderId);
+      } catch (error) {
+        console.warn('[PemesananController.getStatusPesanan] Status Midtrans belum tersedia:', error.message);
+      }
+
+      const txStatus = tx?.transaction_status;
+      const fraud = tx?.fraud_status;
+      if (txStatus) {
         if (txStatus === 'settlement' || (txStatus === 'capture' && fraud === 'accept')) {
           await aktifkanPesananSetelahPembayaran(idPesanan);
           [rows] = await db.execute(querySql, [idPesanan]);
           pesanan = rows[0];
         } else if (['cancel', 'deny', 'expire'].includes(txStatus)) {
           const stBayar = txStatus === 'expire' ? 'Kadaluarsa' : 'Pembayaran Dibatalkan';
-          await db.execute(
-            `UPDATE Pembayaran SET statusPembayaran = ? WHERE idPesanan = ?`,
-            [stBayar, idPesanan]
-          );
-          await db.execute(
-            `UPDATE Pesanan SET statusPesanan = 'Dibatalkan' WHERE idPesanan = ?`,
-            [idPesanan]
-          );
+          await batalkanPesananBelumDibayar(idPesanan, stBayar);
           [rows] = await db.execute(querySql, [idPesanan]);
           pesanan = rows[0];
         }
-      } catch {
-        // Midtrans belum memiliki record pembayaran (pembeli belum memilih channel di Snap), abaikan
       }
     }
 

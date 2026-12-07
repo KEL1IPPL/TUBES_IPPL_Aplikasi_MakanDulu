@@ -218,13 +218,6 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
               Upload File
             </button>
             <span className="text-gray-300">|</span>
-            <button
-              type="button"
-              onClick={() => setModeInputFoto('url')}
-              className={`px-2 py-0.5 rounded ${modeInputFoto === 'url' ? 'bg-[#ffdbce] text-[#a33900] font-bold' : 'text-[#5a4138]'}`}
-            >
-              Link URL / Contoh
-            </button>
           </div>
         </div>
 

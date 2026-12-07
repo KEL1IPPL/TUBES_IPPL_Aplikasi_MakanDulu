@@ -47,6 +47,7 @@ CREATE TABLE Menu (
     kategori VARCHAR(20),
     foto TEXT,
     deskripsi TEXT,
+    stok INT NOT NULL DEFAULT 10,
     statusAktif BOOLEAN NOT NULL DEFAULT TRUE,
     ratingRataRata DECIMAL(3,2) NOT NULL DEFAULT 0,
     jumlahUlasan INT NOT NULL DEFAULT 0,
@@ -54,7 +55,8 @@ CREATE TABLE Menu (
     CONSTRAINT fk_menu_penjual
         FOREIGN KEY (idPenjual) REFERENCES Penjual(idPenjual)
         ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT chk_menu_harga CHECK (harga >= 0)
+    CONSTRAINT chk_menu_harga CHECK (harga >= 0),
+    CONSTRAINT chk_menu_stok CHECK (stok >= 0)
 );
 
 CREATE TABLE PreferensiMakanan (
@@ -196,6 +198,29 @@ CREATE TABLE DetailPesanan (
     CONSTRAINT chk_detail_subtotal CHECK (subtotal >= 0)
 );
 
+CREATE TABLE ReservasiStokPesanan (
+    idPesanan INT NOT NULL,
+    idMenu INT NOT NULL,
+    jumlah INT NOT NULL,
+    statusReservasi ENUM('reserved', 'committed', 'released') NOT NULL DEFAULT 'reserved',
+    dibuatPada DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    diperbaruiPada DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (idPesanan, idMenu),
+
+    CONSTRAINT fk_reservasi_stok_pesanan
+        FOREIGN KEY (idPesanan)
+        REFERENCES Pesanan(idPesanan)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+
+    CONSTRAINT fk_reservasi_stok_menu
+        FOREIGN KEY (idMenu)
+        REFERENCES Menu(idMenu)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+
+    CONSTRAINT chk_reservasi_stok_jumlah CHECK (jumlah > 0)
+);
+
 CREATE TABLE Pembayaran (
     idPembayaran INT AUTO_INCREMENT PRIMARY KEY,
     idPesanan INT NOT NULL UNIQUE,
@@ -205,7 +230,9 @@ CREATE TABLE Pembayaran (
         'Menunggu Pembayaran',
         'Belum Dibayar (COD)',
         'Pembayaran Berhasil',
-        'Pembayaran Gagal'
+        'Pembayaran Gagal',
+        'Pembayaran Dibatalkan',
+        'Kadaluarsa'
     ) NOT NULL DEFAULT 'Menunggu Pembayaran',
 
     totalBayar DECIMAL(12,2) NOT NULL,
