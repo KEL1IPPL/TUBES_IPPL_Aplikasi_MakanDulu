@@ -190,11 +190,6 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                       Sisa {menu.stok} porsi
                     </span>
                   )}
-                  {menu.isAvailable && menu.discountPercentage && (
-                    <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-lg bg-[#ba1a1a] text-white text-[10px] font-black shadow-xs">
-                      Diskon {menu.discountPercentage}%
-                    </span>
-                  )}
                 </div>
 
                 <div className="space-y-1">
@@ -214,11 +209,6 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                     <span className="text-xs font-black text-[#cc4900] block">
                       Rp {menu.price.toLocaleString('id-ID')}
                     </span>
-                    {menu.originalPrice && menu.originalPrice > menu.price && (
-                      <span className="text-[10px] text-[#5a4138] line-through block">
-                        Rp {menu.originalPrice.toLocaleString('id-ID')}
-                      </span>
-                    )}
                   </div>
 
                   <div className="flex items-center gap-2">

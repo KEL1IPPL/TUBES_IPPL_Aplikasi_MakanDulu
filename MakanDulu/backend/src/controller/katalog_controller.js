@@ -52,15 +52,9 @@ const mapMenuRow = (m) => {
     restaurantPhone: m.nomorTelepon || '',
     distance: '1.2 km',
     price: Number(m.harga),
-    originalPrice: m.hargaNormal ? Number(m.hargaNormal) : undefined,
-    discountPercentage:
-      m.diskonPersen ||
-      (m.hargaNormal && Number(m.hargaNormal) > Number(m.harga)
-        ? Math.round(((Number(m.hargaNormal) - Number(m.harga)) / Number(m.hargaNormal)) * 100)
-        : undefined),
     rating: m.avgRating ? Number(m.avgRating) : 4.8,
     reviewCount: m.totalUlasan && Number(m.totalUlasan) > 0 ? `${m.totalUlasan} ulasan` : '10+ ulasan',
-    tag: stokVal === 0 ? 'Stok Habis' : (m.diskonPersen ? `Diskon ${m.diskonPersen}%` : 'Menu Mitra'),
+    tag: stokVal === 0 ? 'Stok Habis' : 'Menu Mitra',
     tasteCategory: rasaList,
     category: m.kategori || 'Makanan Utama',
     description: m.deskripsi || '',
@@ -325,7 +319,7 @@ const getKatalogRekomendasi = async (req, res) => {
 
     // 2. ambil_menu -> Entity Menu JOIN Penjual & kalkulasi rata-rata rating ulasan
     const [menuRows] = await db.execute(
-      `SELECT m.idMenu, m.idPenjual, m.namaMenu, m.harga, m.hargaNormal, m.diskonPersen,
+      `SELECT m.idMenu, m.idPenjual, m.namaMenu, m.harga,
               m.kategori, COALESCE(m.fotoUrl, m.foto) AS fotoUrl, m.deskripsi,
               m.rasaKarakter, m.modifier, m.stok, m.statusAktif, m.createdAt,
               p.namaToko, p.alamatToko, p.nomorTelepon,
@@ -382,7 +376,7 @@ const getDetailMenu = async (req, res) => {
   try {
     // ambil_detail -> Entity Menu (tetap ambil agar boundary detail bisa tampilkan status Stok Habis jika nonaktif)
     const [rows] = await db.execute(
-      `SELECT m.idMenu, m.idPenjual, m.namaMenu, m.harga, m.hargaNormal, m.diskonPersen,
+      `SELECT m.idMenu, m.idPenjual, m.namaMenu, m.harga,
               m.kategori, COALESCE(m.fotoUrl, m.foto) AS fotoUrl, m.deskripsi,
               m.rasaKarakter, m.modifier, m.stok, m.statusAktif, m.createdAt,
               p.namaToko, p.alamatToko, p.nomorTelepon,
@@ -429,7 +423,7 @@ const searchKatalog = async (req, res) => {
   try {
     // 1. query menu -> Entity Menu (beserta toko & rating)
     const [allRows] = await db.execute(
-      `SELECT m.idMenu, m.idPenjual, m.namaMenu, m.harga, m.hargaNormal, m.diskonPersen,
+      `SELECT m.idMenu, m.idPenjual, m.namaMenu, m.harga,
               m.kategori, COALESCE(m.fotoUrl, m.foto) AS fotoUrl, m.deskripsi,
               m.rasaKarakter, m.modifier, m.stok, m.statusAktif, m.createdAt,
               p.namaToko, p.alamatToko, p.nomorTelepon,

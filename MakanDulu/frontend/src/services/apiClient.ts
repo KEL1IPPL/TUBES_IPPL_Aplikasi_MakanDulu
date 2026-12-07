@@ -135,7 +135,6 @@ export interface MenuPayload {
   namaMenu: string;
   kategori: string;
   harga: number;
-  hargaNormal?: number;
   deskripsi?: string;
   fotoUrl?: string;
   rasaKarakter?: string[];
@@ -150,8 +149,6 @@ export interface MenuApiItem {
   name: string;
   category: string;
   price: number;
-  originalPrice?: number;
-  discountPercentage?: number;
   description: string;
   imageUrl: string;
   tasteCategory: string[];

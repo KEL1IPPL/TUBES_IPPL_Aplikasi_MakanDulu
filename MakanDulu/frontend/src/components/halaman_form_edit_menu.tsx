@@ -18,7 +18,6 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
   const [name, setName]                   = useState(menu.name);
   const [category, setCategory]           = useState(menu.category);
   const [price, setPrice]                 = useState<number>(menu.price);
-  const [originalPrice, setOriginalPrice] = useState<number | undefined>(menu.originalPrice);
   const [stok, setStok]                   = useState<number>(menu.stok !== undefined ? menu.stok : 10);
   const [description, setDescription]     = useState(menu.description);
   const [tasteCategory, setTasteCategory] = useState<string[]>(menu.tasteCategory || []);
@@ -33,13 +32,6 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
   const fileInputRef                      = useRef<HTMLInputElement>(null);
 
   const tasteOptions = ['pedas', 'gurih', 'manis', 'asam', 'asin'];
-  const categoryOptions = [
-    { id: 'ayam-bebek', label: 'Ayam & Bebek' },
-    { id: 'mie-bakso',  label: 'Mie & Bakso' },
-    { id: 'nasi-bakar', label: 'Nasi Nusantara' },
-    { id: 'camilan',    label: 'Camilan & Martabak' },
-    { id: 'minuman',    label: 'Minuman Segar' }
-  ];
 
   const toggleTaste = (t: string) => {
     setTasteCategory((prev) =>
@@ -83,6 +75,10 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
       showToast('Nama Menu Kosong', 'Harap isi nama menu makanan.', true);
       return;
     }
+    if (!category.trim()) {
+      showToast('Kategori Menu Kosong', 'Harap isi kategori menu.', true);
+      return;
+    }
     if (price <= 0) {
       showToast('Harga Tidak Valid', 'Harga harus lebih besar dari 0.', true);
       return;
@@ -99,12 +95,8 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
       const updated: MenuItem = {
         ...menu,
         name: name.trim(),
-        category,
+        category: category.trim(),
         price: Number(price),
-        originalPrice: originalPrice ? Number(originalPrice) : undefined,
-        discountPercentage: originalPrice && originalPrice > price
-          ? Math.round(((originalPrice - price) / originalPrice) * 100)
-          : undefined,
         description: description.trim(),
         imageUrl: finalFotoUrl,
         tasteCategory,
@@ -121,7 +113,6 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
             namaMenu: updated.name,
             kategori: updated.category,
             harga: updated.price,
-            hargaNormal: updated.originalPrice,
             deskripsi: updated.description,
             fotoUrl: updated.imageUrl,
             rasaKarakter: updated.tasteCategory,
@@ -182,15 +173,15 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Kategori Menu *</label>
-            <select
+            <input
+              type="text"
+              required
+              maxLength={20}
+              placeholder="misal: Makanan Sehat"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               className="w-full px-4 py-2.5 bg-[#f9f9ff] text-xs sm:text-sm rounded-xl border border-[#dee8ff] focus:outline-none focus:ring-2 focus:ring-[#825100]"
-            >
-              {categoryOptions.map((c) => (
-                <option key={c.id} value={c.id}>{c.label}</option>
-              ))}
-            </select>
+            />
           </div>
 
           <div>
@@ -206,19 +197,7 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Harga Normal Coret (Rp)</label>
-            <input
-              type="number"
-              min={price}
-              placeholder="Kosongkan jika tidak ada diskon"
-              value={originalPrice || ''}
-              onChange={(e) => setOriginalPrice(e.target.value ? Number(e.target.value) : undefined)}
-              className="w-full px-4 py-2.5 bg-[#f9f9ff] text-xs sm:text-sm rounded-xl border border-[#dee8ff] focus:outline-none focus:ring-2 focus:ring-[#825100]"
-            />
-          </div>
-
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Stok Porsi Tersedia *</label>
             <input

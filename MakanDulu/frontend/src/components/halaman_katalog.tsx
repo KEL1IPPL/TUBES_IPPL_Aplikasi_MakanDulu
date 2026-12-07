@@ -18,14 +18,20 @@ const HalamanKatalog: React.FC<HalamanKatalogProps> = ({
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
-  const categories = [
-    { id: 'all', label: 'Semua Menu' },
+  const knownCategories = [
     { id: 'ayam-bebek', label: 'Ayam & Bebek' },
     { id: 'mie-bakso', label: 'Mie & Bakso' },
     { id: 'nasi-bakar', label: 'Nasi Nusantara' },
     { id: 'camilan', label: 'Camilan & Martabak' },
     { id: 'minuman', label: 'Minuman' },
-    { id: 'promo', label: 'Diskon Spesial' }
+  ];
+  const knownCategoryIds = new Set(knownCategories.map((category) => category.id));
+  const categories = [
+    { id: 'all', label: 'Semua Menu' },
+    ...knownCategories,
+    ...Array.from(new Set(menuList.map((item) => item.category).filter(Boolean)))
+      .filter((category) => !knownCategoryIds.has(category))
+      .map((category) => ({ id: category, label: category })),
   ];
 
   const filteredMenus = menuList.filter((item) => {
@@ -40,9 +46,6 @@ const HalamanKatalog: React.FC<HalamanKatalogProps> = ({
     }
 
     // Filter kategori
-    if (selectedCategory === 'promo') {
-      return Boolean(item.originalPrice && item.originalPrice > item.price);
-    }
     if (selectedCategory !== 'all') {
       return item.category === selectedCategory;
     }
@@ -94,11 +97,6 @@ const HalamanKatalog: React.FC<HalamanKatalogProps> = ({
                   alt={item.name}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
-                {item.originalPrice && item.originalPrice > item.price && (
-                  <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-[#cc4900] text-white text-[10px] font-black shadow-xs">
-                    HEMAT {Math.round(((item.originalPrice - item.price) / item.originalPrice) * 100)}%
-                  </span>
-                )}
                 {!item.isAvailable && (
                   <div className="absolute inset-0 bg-black/60 backdrop-blur-2xs flex items-center justify-center">
                     <span className="px-3 py-1 rounded-xl bg-[#ba1a1a] text-white text-xs font-extrabold shadow-sm">
@@ -144,11 +142,6 @@ const HalamanKatalog: React.FC<HalamanKatalogProps> = ({
             {/* Price & Add to Cart button */}
             <div className="mt-4 pt-3 border-t border-[#f0f3ff] flex items-center justify-between">
               <div>
-                {item.originalPrice && item.originalPrice > item.price && (
-                  <span className="text-[10px] text-[#5a4138] line-through block">
-                    Rp {item.originalPrice.toLocaleString('id-ID')}
-                  </span>
-                )}
                 <span className="text-sm font-black text-[#a33900]">
                   Rp {item.price.toLocaleString('id-ID')}
                 </span>

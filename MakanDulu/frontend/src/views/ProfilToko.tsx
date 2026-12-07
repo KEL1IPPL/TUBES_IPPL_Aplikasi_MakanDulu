@@ -31,6 +31,20 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
     (item) => item.restaurant.toLowerCase() === storeProfile.name.toLowerCase()
   );
 
+  const knownStoreCategories = [
+    { id: 'ayam-bebek', label: 'Olahan Utama', icon: 'restaurant' },
+    { id: 'minuman', label: 'Minuman Segar', icon: 'local_cafe' },
+    { id: 'camilan', label: 'Camilan & Tambahan', icon: 'lunch_dining' },
+  ];
+  const knownStoreCategoryIds = new Set(knownStoreCategories.map((category) => category.id));
+  const storeCategoryTabs = [
+    { id: 'all', label: `Semua Menu (${storeMenus.length})`, icon: 'restaurant_menu' },
+    ...knownStoreCategories,
+    ...Array.from(new Set(storeMenus.map((item) => item.category).filter(Boolean)))
+      .filter((category) => !knownStoreCategoryIds.has(category))
+      .map((category) => ({ id: category, label: category, icon: 'category' })),
+  ];
+
   // Filtered menus
   const filteredMenus = storeMenus.filter((item) => {
     const matchesSearch =
@@ -38,9 +52,6 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
       item.description.toLowerCase().includes(searchQuery.toLowerCase());
     if (!matchesSearch) return false;
 
-    if (selectedCategory === 'promo') {
-      return (item.discountPercentage && item.discountPercentage > 0) || item.originalPrice;
-    }
     if (selectedCategory === 'all') return true;
     return item.category === selectedCategory;
   });
@@ -312,13 +323,7 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
 
       {/* Category Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto py-4 scrollbar-none">
-        {[
-          { id: 'all', label: `Semua Menu (${storeMenus.length})` },
-          { id: 'promo', label: 'Promo Diskon Penjual 🔥', icon: 'percent' },
-          { id: 'ayam-bebek', label: 'Olahan Utama', icon: 'restaurant' },
-          { id: 'minuman', label: 'Minuman Segar', icon: 'local_cafe' },
-          { id: 'camilan', label: 'Camilan & Tambahan', icon: 'lunch_dining' }
-        ].map((tab) => (
+        {storeCategoryTabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -346,7 +351,6 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-4">
           {filteredMenus.map((item) => {
             const qtyInCart = getCartItemQty(item.id);
-            const hasDiscount = Boolean(item.originalPrice && item.originalPrice > item.price);
 
             return (
               <div
@@ -367,14 +371,6 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
                         !item.isAvailable ? 'filter grayscale' : !isStoreOpen ? 'filter grayscale-[30%]' : ''
                       }`}
                     />
-
-                    {/* Discount Badge */}
-                    {hasDiscount && item.isAvailable && (
-                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-xl bg-[#ba1a1a] text-white text-[11px] font-extrabold shadow-sm flex items-center gap-1">
-                        <span className="material-symbols-outlined text-xs">local_fire_department</span>
-                        <span>Diskon {item.discountPercentage || Math.round(((item.originalPrice! - item.price) / item.originalPrice!) * 100)}%</span>
-                      </span>
-                    )}
 
                     {/* Stock Status Badge */}
                     {!item.isAvailable ? (
@@ -419,11 +415,6 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
                 {/* Price and Cart Action */}
                 <div className="p-5 pt-0 mt-2 flex items-center justify-between border-t border-[#f0f3ff] pt-3">
                   <div className="flex flex-col">
-                    {hasDiscount && (
-                      <span className="text-xs text-[#5a4138] line-through">
-                        Rp {item.originalPrice!.toLocaleString('id-ID')}
-                      </span>
-                    )}
                     <span className="text-base font-extrabold text-[#a33900]">
                       Rp {item.price.toLocaleString('id-ID')}
                     </span>

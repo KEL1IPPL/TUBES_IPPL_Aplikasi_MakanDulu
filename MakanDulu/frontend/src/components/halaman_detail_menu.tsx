@@ -150,11 +150,6 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
                 <span className="text-xl font-black text-[#a33900]">
                   Rp {menu.price.toLocaleString('id-ID')}
                 </span>
-                {menu.originalPrice && menu.originalPrice > menu.price && (
-                  <span className="text-xs text-[#5a4138] line-through">
-                    Rp {menu.originalPrice.toLocaleString('id-ID')}
-                  </span>
-                )}
               </div>
               <div className="flex items-center gap-2 mt-1">
                 <span className="text-[11px] text-[#5a4138]">Harga sudah termasuk pajak</span>

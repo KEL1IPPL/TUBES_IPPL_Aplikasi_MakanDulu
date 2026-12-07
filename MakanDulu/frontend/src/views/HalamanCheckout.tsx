@@ -81,7 +81,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
     setMenuDetailTerpilih(menu);
   };
 
-  const [filterKategoriAktif, setFilterKategoriAktif] = useState('all');
+  const [filterKategoriAktif] = useState('all');
   const [metodePembayaranDipilih, setMetodePembayaranDipilih] = useState<PaymentMethod>('ewallet');
   const [ewalletDipilih, setEwalletDipilih] = useState<EWalletProvider>('GoPay');
   const [bankDipilih, setBankDipilih] = useState<BankProvider>('Bank BCA');
@@ -504,13 +504,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
       item.restaurant.toLowerCase().includes(kataKunciPencarian.toLowerCase());
     if (!cocokPencarian) return false;
 
-    if (filterKategoriAktif === 'promo') {
-      return Boolean(
-        (item.originalPrice && item.originalPrice > item.price) ||
-        (item.discountPercentage && item.discountPercentage > 0) ||
-        item.tag.toLowerCase().includes('diskon')
-      );
-    }
     if (filterKategoriAktif === 'ayam-bebek') return item.category === 'ayam-bebek';
     if (filterKategoriAktif === 'sambal') return item.tasteCategory.includes('pedas');
     if (filterKategoriAktif === 'mie-bakso') return item.category === 'mie-bakso';
@@ -1054,7 +1047,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
               <span className="w-2.5 h-6 rounded-full bg-[#cc4900]"></span>
               <div>
                 <h2 className="text-lg font-extrabold text-[#111c2d]">
-                  {filterKategoriAktif === 'promo' ? '🔥 Promo Diskon Spesial Mitra Penjual' : 'Semua Menu'}
+                  Semua Menu
                 </h2>
                 <span className="text-xs text-[#5a4138]">
                   Menampilkan hidangan populer dari berbagai resto mitra. Klik nama toko pada setiap menu untuk melihat profil resto.
@@ -1100,11 +1093,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                         Sisa {item.stok} porsi
                       </span>
                     )}
-                    {item.isAvailable && item.discountPercentage && item.discountPercentage > 0 && (
-                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-lg bg-[#ba1a1a] text-white text-[10px] font-extrabold uppercase shadow-xs">
-                        Diskon {item.discountPercentage}%
-                      </span>
-                    )}
                     <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-lg bg-black/60 backdrop-blur-sm text-white text-[10px] font-semibold">
                       {item.distance} • 15-20 mnt
                     </span>
@@ -1141,11 +1129,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
 
                 <div className="mt-4 pt-3 border-t border-[#f0f3ff] flex items-center justify-between gap-2">
                   <div className="flex flex-col">
-                    {item.originalPrice && item.originalPrice > item.price && (
-                      <span className="text-[11px] text-[#5a4138] line-through">
-                        Rp {item.originalPrice.toLocaleString('id-ID')}
-                      </span>
-                    )}
                     <span className="text-base font-extrabold text-[#111c2d]">
                       Rp {item.price.toLocaleString('id-ID')}
                     </span>

@@ -12,7 +12,6 @@ interface HalamanKelolaMenuProps {
   onUpdateMenu: (menu: MenuItem) => void;
   onDeleteMenu: (menuId: string) => void;
   onToggleStock: (menuId: string, statusEksplisit?: boolean) => void;
-  onToggleDiscount?: (menuId: string) => void;
   showToast: (title: string, message: string, isError?: boolean) => void;
 }
 
@@ -22,7 +21,6 @@ const HalamanKelolaMenu: React.FC<HalamanKelolaMenuProps> = ({
   onUpdateMenu,
   onDeleteMenu,
   onToggleStock,
-  onToggleDiscount,
   showToast
 }) => {
   const [showAddModal, setShowAddModal]       = useState(false);
@@ -46,6 +44,19 @@ const HalamanKelolaMenu: React.FC<HalamanKelolaMenuProps> = ({
     if (selectedCategory !== 'all') return m.category === selectedCategory;
     return true;
   });
+  const categoryLabels: Record<string, string> = {
+    'ayam-bebek': 'Ayam/Bebek',
+    'mie-bakso': 'Mie/Bakso',
+    'nasi-bakar': 'Nasi',
+    minuman: 'Minuman',
+  };
+  const categories = [
+    { id: 'all', label: 'Semua' },
+    ...Array.from(new Set(menuList.map((item) => item.category).filter(Boolean))).map((id) => ({
+      id,
+      label: categoryLabels[id] || id,
+    })),
+  ];
 
   /**
    * handleConfirmDelete — Hapus menu melalui MenuController.
@@ -130,7 +141,7 @@ const HalamanKelolaMenu: React.FC<HalamanKelolaMenuProps> = ({
             <h1 className="text-xl font-black text-[#111c2d]">Kelola Menu Makanan</h1>
           </div>
           <p className="text-xs text-[#5a4138]">
-            Kelola hidangan, sesuaikan harga promo, pantau stok, serta tambahkan varian menu baru
+            Kelola hidangan, pantau stok, serta tambahkan varian menu baru
           </p>
         </div>
 
@@ -169,13 +180,7 @@ const HalamanKelolaMenu: React.FC<HalamanKelolaMenuProps> = ({
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto">
-          {[
-            { id: 'all', label: 'Semua' },
-            { id: 'ayam-bebek', label: 'Ayam/Bebek' },
-            { id: 'mie-bakso', label: 'Mie/Bakso' },
-            { id: 'nasi-bakar', label: 'Nasi' },
-            { id: 'minuman', label: 'Minuman' }
-          ].map((cat) => (
+          {categories.map((cat) => (
             <button
               key={cat.id}
               type="button"
@@ -195,7 +200,6 @@ const HalamanKelolaMenu: React.FC<HalamanKelolaMenuProps> = ({
       {/* Menu Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filtered.map((item) => {
-          const sedangDiskon = Boolean(item.originalPrice && item.originalPrice > item.price);
           return (
             <div
               key={item.id}
@@ -230,11 +234,6 @@ const HalamanKelolaMenu: React.FC<HalamanKelolaMenuProps> = ({
                       <span className="text-sm font-black text-[#825100]">
                         Rp {item.price.toLocaleString('id-ID')}
                       </span>
-                      {sedangDiskon && (
-                        <span className="text-[10px] text-[#5a4138] line-through">
-                          Rp {item.originalPrice?.toLocaleString('id-ID')}
-                        </span>
-                      )}
                     </div>
                     <span className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold ${
                       item.isAvailable ? 'bg-[#6ffbbe]/30 text-[#004d33]' : 'bg-[#ffdad6] text-[#ba1a1a]'
@@ -270,20 +269,6 @@ const HalamanKelolaMenu: React.FC<HalamanKelolaMenuProps> = ({
                     {item.isAvailable ? 'Nonaktifkan' : 'Aktifkan'}
                   </button>
 
-                  {onToggleDiscount && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleDiscount(item.id)}
-                      className={`px-2 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                        sedangDiskon
-                          ? 'bg-[#cc4900] text-white border-[#cc4900]'
-                          : 'bg-white text-[#5a4138] border-[#dee8ff] hover:bg-[#f0f3ff]'
-                      }`}
-                      title={sedangDiskon ? 'Matikan diskon' : 'Terapkan diskon 20%'}
-                    >
-                      {sedangDiskon ? 'Diskon On' : 'Beri Diskon'}
-                    </button>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-1">

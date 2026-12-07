@@ -10,8 +10,6 @@ export interface MenuItem {
   restaurant: string;
   distance: string;
   price: number;
-  originalPrice?: number;
-  discountPercentage?: number;
   rating: number;
   reviewCount: string;
   tag: string;

@@ -39,7 +39,7 @@ import HalamanKelolaVoucher from './components/halaman_kelola_voucher';
 import HalamanLaporanPenjualan from './components/halaman_laporan_penjualan';
 import { ProfilToko } from './views/ProfilToko';
 import { usePreferensiMakanan } from './hooks/usePreferensiMakanan';
-import apiClient, { getMenus, toggleMenuStatus, updateMenu, MenuApiItem, getProfilPengguna } from './services/apiClient';
+import apiClient, { getMenus, toggleMenuStatus, MenuApiItem, getProfilPengguna } from './services/apiClient';
 
 const ALAMAT_KOSONG: DeliveryAddress = {
   label: 'Rumah',
@@ -154,8 +154,6 @@ useEffect(() => {
           restaurant: item.restaurant || 'Resto Bebek Juara',
           distance: item.distance || '—',
           price: item.price,
-          originalPrice: item.originalPrice,
-          discountPercentage: item.discountPercentage,
           rating: item.rating,
           reviewCount: item.reviewCount,
           tag: item.tag,
@@ -462,67 +460,6 @@ useEffect(() => {
         item.id === idMenu ? { ...item, isAvailable: statusBerikutnya } : item
       );
     });
-  };
-
-  // Handler alihkan diskon promosi bagi Penjual
-  const tanganiAlihkanDiskon = async (idMenu: string) => {
-    const menuTarget = daftarMenu.find((item) => item.id === idMenu);
-    if (!menuTarget) return;
-
-    const sedangDiskon = Boolean(menuTarget.originalPrice && menuTarget.originalPrice > menuTarget.price);
-    let hargaBaru = menuTarget.price;
-    let hargaAwalBaru: number | undefined = undefined;
-    let persenDiskonBaru: number | undefined = undefined;
-
-    if (sedangDiskon) {
-      hargaBaru = menuTarget.originalPrice || menuTarget.price;
-    } else {
-      hargaAwalBaru = menuTarget.price;
-      hargaBaru = Math.round(menuTarget.price * 0.8);
-      persenDiskonBaru = 20;
-    }
-
-    const numericId = /^menu-(\d+)$/.exec(idMenu);
-    if (numericId) {
-      try {
-        await updateMenu(Number(numericId[1]), {
-          namaMenu: menuTarget.name,
-          kategori: menuTarget.category,
-          harga: hargaBaru,
-          hargaNormal: hargaAwalBaru,
-          deskripsi: menuTarget.description,
-          fotoUrl: menuTarget.imageUrl,
-          rasaKarakter: menuTarget.tasteCategory,
-          modifier: menuTarget.modifier,
-          statusAktif: menuTarget.isAvailable,
-        });
-      } catch (error) {
-        tampilkanToast('Gagal Mengubah Diskon', error instanceof Error ? error.message : 'Perubahan tidak tersimpan ke backend.', true);
-        return;
-      }
-    }
-
-    setDaftarMenu((sebelumnya) => {
-      const target = sebelumnya.find((x) => x.id === idMenu);
-      if (!target) return sebelumnya;
-      return sebelumnya.map((item) => {
-        if (item.id === idMenu) {
-          return {
-            ...item,
-            price: hargaBaru,
-            originalPrice: hargaAwalBaru,
-            discountPercentage: persenDiskonBaru,
-          };
-        }
-        return item;
-      });
-    });
-
-    if (sedangDiskon) {
-      tampilkanToast('Diskon Dinonaktifkan', `Harga ${menuTarget.name} kembali normal: Rp ${hargaBaru.toLocaleString('id-ID')}`);
-    } else {
-      tampilkanToast('Diskon Diberikan!', `Harga ${menuTarget.name} didiskon 20% menjadi Rp ${hargaBaru.toLocaleString('id-ID')}`);
-    }
   };
 
   // Handler kelola menu bagi Penjual (Tambah, Update, Hapus)
@@ -923,7 +860,6 @@ useEffect(() => {
                 onUpdateMenu={tanganiUpdateMenu}
                 onDeleteMenu={tanganiHapusMenu}
                 onToggleStock={tanganiAlihkanStok}
-                onToggleDiscount={tanganiAlihkanDiskon}
                 showToast={tampilkanToast}
               />
             )}

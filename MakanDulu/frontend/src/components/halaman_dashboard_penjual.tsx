@@ -600,7 +600,7 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
           </div>
           <h3 className="text-base font-extrabold text-[#111c2d]">Kelola Menu & Stok</h3>
           <p className="text-xs text-[#5a4138] leading-relaxed">
-            Tambah hidangan baru, ubah harga promo, dan sesuaikan ketersediaan porsi harian resto.
+            Tambah hidangan baru dan sesuaikan ketersediaan porsi harian resto.
           </p>
           <span className="text-xs font-bold text-[#825100] flex items-center gap-1 group-hover:gap-2 transition-all">
             <span>Buka Kelola Menu</span>
