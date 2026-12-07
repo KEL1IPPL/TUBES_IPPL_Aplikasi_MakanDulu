@@ -5,9 +5,9 @@ const timerController = require('./timer_controller');
 const layananNotifikasi = require('../services/layanan_notifikasi');
 const konfirmasiPesananController = require('./konfirmasi_pesanan_controller');
 const {
-  tandaiReservasiStokTerpakai,
-  lepaskanReservasiStok,
+  kembalikanStokPesanan,
 } = require('../services/layanan_reservasi_stok');
+const { kembalikanKuotaVoucher } = require('../services/layanan_voucher');
 
 /**
  * Control Object: pesanan_controller
@@ -42,7 +42,7 @@ const autoCancelPesanan = async (idPesanan) => {
     await connection.beginTransaction();
     transactionStarted = true;
     const [rows] = await connection.execute(
-      `SELECT p.idPesanan, p.idPembeli, p.idPenjual, p.statusPesanan,
+      `SELECT p.idPesanan, p.idPembeli, p.idPenjual, p.idVoucher, p.statusPesanan,
               b.metodePembayaran, b.statusPembayaran,
               pemb.nama AS namaPembeli,
               penj.namaToko
@@ -90,8 +90,9 @@ const autoCancelPesanan = async (idPesanan) => {
       !isMetodeCOD(pesanan.metodePembayaran) &&
       pesanan.statusPembayaran === 'Pembayaran Berhasil';
     if (!isNonCodPaid) {
-      await lepaskanReservasiStok(connection, id);
+      await kembalikanStokPesanan(connection, id);
     }
+    await kembalikanKuotaVoucher(connection, pesanan.idVoucher);
     await connection.commit();
     transactionStarted = false;
     transactionFinished = true;
@@ -105,7 +106,6 @@ const autoCancelPesanan = async (idPesanan) => {
       idPembeli: pesanan.idPembeli,
       namaToko: pesanan.namaToko || 'Mitra MakanDulu',
       namaPembeli: pesanan.namaPembeli || 'Pembeli',
-      isNonCodPaid,
     });
 
     console.log(`[pesanan_controller] Pesanan #${id} berhasil dibatalkan secara otomatis.`);
@@ -128,6 +128,118 @@ const autoCancelPesanan = async (idPesanan) => {
     return null;
   } finally {
     connection?.release();
+  }
+};
+
+const tolakPesananPenjual = async (req, res) => {
+  const idPesanan = Number(req.params.idPesanan);
+  const idPenjual = Number(req.user?.id);
+  if (!Number.isSafeInteger(idPesanan) || idPesanan <= 0) {
+    return res.status(400).json({ success: false, message: 'ID Pesanan tidak valid.' });
+  }
+  if (req.user?.role !== 'Penjual' || !Number.isSafeInteger(idPenjual) || idPenjual <= 0) {
+    return res.status(403).json({ success: false, message: 'Hanya penjual yang dapat menolak pesanan.' });
+  }
+
+  const connection = await db.getConnection();
+  let transactionStarted = false;
+  let pesanan;
+  try {
+    await connection.beginTransaction();
+    transactionStarted = true;
+    const [rows] = await connection.execute(
+      `SELECT p.idPesanan, p.idPembeli, p.idPenjual, p.idVoucher, p.statusPesanan,
+              b.metodePembayaran, b.statusPembayaran,
+              pemb.nama AS namaPembeli, penj.namaToko
+       FROM Pesanan p
+       LEFT JOIN Pembayaran b ON b.idPesanan = p.idPesanan
+       LEFT JOIN Pembeli pemb ON pemb.idPembeli = p.idPembeli
+       LEFT JOIN Penjual penj ON penj.idPenjual = p.idPenjual
+       WHERE p.idPesanan = ?
+       FOR UPDATE`,
+      [idPesanan]
+    );
+    if (rows.length === 0) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan.' });
+    }
+
+    pesanan = rows[0];
+    if (Number(pesanan.idPenjual) !== idPenjual) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(403).json({ success: false, message: 'Pesanan ini bukan milik toko Anda.' });
+    }
+    if (pesanan.statusPesanan !== 'Menunggu Konfirmasi Penjual') {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(409).json({
+        success: false,
+        message: 'Pesanan hanya dapat ditolak saat menunggu konfirmasi penjual.',
+      });
+    }
+
+    const [updatePesanan] = await connection.execute(
+      `UPDATE Pesanan
+       SET statusPesanan = 'Dibatalkan'
+       WHERE idPesanan = ? AND statusPesanan = 'Menunggu Konfirmasi Penjual'`,
+      [idPesanan]
+    );
+    if (updatePesanan.affectedRows !== 1) {
+      throw new Error(`Status pesanan ${idPesanan} berubah ketika penolakan diproses.`);
+    }
+
+    if (isMetodeCOD(pesanan.metodePembayaran) && pesanan.statusPembayaran === 'Belum Dibayar (COD)') {
+      await connection.execute(
+        `UPDATE Pembayaran
+         SET statusPembayaran = 'Pembayaran Dibatalkan', tanggalPembayaran = NOW()
+         WHERE idPesanan = ? AND statusPembayaran = 'Belum Dibayar (COD)'`,
+        [idPesanan]
+      );
+    }
+
+    await kembalikanStokPesanan(connection, idPesanan);
+    const kuotaVoucherDikembalikan = await kembalikanKuotaVoucher(
+      connection,
+      pesanan.idVoucher
+    );
+    await connection.commit();
+    transactionStarted = false;
+
+    await layananNotifikasi.kirimNotifikasiPesananDitolak({
+      idPesanan,
+      idPenjual,
+      idPembeli: pesanan.idPembeli,
+      namaToko: pesanan.namaToko || 'Mitra MakanDulu',
+      namaPembeli: pesanan.namaPembeli || 'Pembeli',
+    });
+    try {
+      const { emitUpdatePesanan } = require('./tracking_pesanan_controller');
+      await emitUpdatePesanan(idPesanan);
+    } catch (error) {
+      console.warn('[pesanan_controller.tolakPesananPenjual] Gagal mengirim update tracking:', error.message);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Pesanan ditolak dan dibatalkan. Kuota voucher dikembalikan jika pesanan menggunakannya.',
+      data: {
+        idPesanan,
+        statusPesanan: 'Dibatalkan',
+        kuotaVoucherDikembalikan,
+      },
+    });
+  } catch (error) {
+    if (transactionStarted) {
+      await connection.rollback().catch((rollbackError) => {
+        console.error('[pesanan_controller.tolakPesananPenjual] Gagal membatalkan transaksi:', rollbackError);
+      });
+    }
+    console.error('[pesanan_controller.tolakPesananPenjual] Error:', error);
+    return res.status(500).json({ success: false, message: 'Gagal menolak pesanan.' });
+  } finally {
+    connection.release();
   }
 };
 
@@ -228,7 +340,6 @@ const konfirmasi_pesanan = async (req, res) => {
           message: 'Status pesanan berubah. Muat ulang daftar pesanan dan coba lagi.',
         });
       }
-      await tandaiReservasiStokTerpakai(connection, idPesanan);
       await connection.commit();
       transactionStarted = false;
     } catch (error) {
@@ -643,6 +754,7 @@ const getPesananAktifPembeli = async (req, res) => {
 module.exports = {
   konfirmasi_pesanan,
   autoCancelPesanan,
+  tolakPesananPenjual,
   getPesananPenjual,
   tandaiPesananDiantar,
   selesaikanPesananPembeli,

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UserRole, PembeliTab, PenjualTab, UserProfile, NotifikasiItem } from '../types';
-import { LOGO_URL, SITI_AVATAR_URL } from '../data/dataMock';
+import { LOGO_URL, SITI_AVATAR_URL } from '../data/assets';
 
 export interface HeaderProps {
   userRole: 'Pembeli' | 'Penjual';

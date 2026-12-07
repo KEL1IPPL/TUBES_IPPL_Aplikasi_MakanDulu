@@ -7,7 +7,6 @@ const layananNotifikasi = require('../services/layanan_notifikasi');
 const { cekStatusTransaksi } = require('../services/layanan_midtrans');
 const {
   batalkanPesananBelumDibayar,
-  tandaiReservasiStokTerpakai,
 } = require('../services/layanan_reservasi_stok');
 
 /**
@@ -173,7 +172,6 @@ const queryDetailPesananTracking = async (idPesanan) => {
               );
               shouldStartTimer = true;
             }
-            await tandaiReservasiStokTerpakai(connection, idPesanan);
           }
           await connection.commit();
           transactionStarted = false;

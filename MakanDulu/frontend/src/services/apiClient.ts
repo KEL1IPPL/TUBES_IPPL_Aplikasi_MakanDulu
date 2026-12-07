@@ -85,6 +85,52 @@ export interface StatusMenuItem {
   isAvailable: boolean;
 }
 
+export interface VoucherKelola {
+  idVoucher: number;
+  kodeVoucher: string;
+  jenisDiskon: 'Persentase' | 'Nominal';
+  nilaiDiskon: number;
+  kuota: number;
+  tanggalBerakhir: string;
+  statusAktif: boolean;
+  statusVoucher?: 'Aktif' | 'Habis' | 'Kedaluwarsa' | 'Nonaktif';
+}
+
+export interface VoucherKelolaPayload {
+  kodeVoucher: string;
+  jenisDiskon: 'Persentase' | 'Nominal';
+  nilaiDiskon: number;
+  kuota: number;
+  tanggalBerakhir: string;
+}
+
+export interface VoucherKelolaResponse {
+  success: boolean;
+  message?: string;
+  data: VoucherKelola | VoucherKelola[];
+}
+
+export interface VoucherCheckoutValidation {
+  valid: boolean;
+  idVoucher: number;
+  idPenjual: number;
+  kodeVoucher: string;
+  jenisDiskon: 'Persentase' | 'Nominal';
+  nilaiDiskon: number;
+  kuota: number;
+  tanggalBerakhir: string;
+  subtotal: number;
+  nominalDiskon: number;
+  biayaOngkir: number;
+  totalBayar: number;
+}
+
+export interface VoucherCheckoutValidationResponse {
+  success: boolean;
+  message?: string;
+  data: VoucherCheckoutValidation;
+}
+
 export interface MenuPayload {
   namaMenu: string;
   kategori: string;
@@ -522,6 +568,34 @@ export const getVoucherAktif = async () => {
   return data;
 };
 
+export const validasiVoucherPembeli = (
+  payload: {
+    idVoucher?: number;
+    kodeVoucher: string;
+    items: Array<{ idMenu: number | string; qty: number }>;
+  }
+) =>
+  menuRequest<VoucherCheckoutValidationResponse>(
+    '/api/voucher/validate',
+    'POST',
+    payload
+  );
+
+export const getVoucherPenjual = () =>
+  menuRequest<VoucherKelolaResponse>('/api/voucher', 'GET');
+
+export const getDetailVoucherPenjual = (idVoucher: number) =>
+  menuRequest<VoucherKelolaResponse>(`/api/voucher/${idVoucher}`, 'GET');
+
+export const tambahVoucherPenjual = (payload: VoucherKelolaPayload) =>
+  menuRequest<VoucherKelolaResponse>('/api/voucher', 'POST', payload);
+
+export const perbaruiVoucherPenjual = (idVoucher: number, payload: VoucherKelolaPayload) =>
+  menuRequest<VoucherKelolaResponse>(`/api/voucher/${idVoucher}`, 'PUT', payload);
+
+export const hapusVoucherPenjual = (idVoucher: number) =>
+  menuRequest<VoucherKelolaResponse>(`/api/voucher/${idVoucher}`, 'DELETE');
+
 export const hapusItemKeranjang = async (idItemKeranjang: number | string) => {
   const token = localStorage.getItem('makandulu_token');
   const headers: HeadersInit = {};
@@ -545,19 +619,11 @@ export const kosongkanKeranjang = async () => {
 };
 
 export const lewatiPreferensiMakanan = async (): Promise<{ success: boolean; message: string }> => {
-  const token = localStorage.getItem('makandulu_token');
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  const response = await fetch('/api/halaman-preferensi-makanan/lewati', {
-    method: 'POST',
-    headers,
-  });
-  return safeParseJson(response);
+  return menuRequest<{ success: boolean; message: string }>(
+    '/api/halaman-preferensi-makanan/lewati',
+    'POST',
+    {}
+  );
 };
 
 export interface PreferenceResponse {
@@ -914,6 +980,7 @@ export interface PesananItemPayload {
 export interface PesananPayload {
   idPembeli?: number;
   idPenjual?: number;
+  idVoucher?: number;
   items: PesananItemPayload[];
   alamatPengantaran: string;
   kodeVoucher?: string;
@@ -984,6 +1051,7 @@ export type PeriodeLaporanPenjualan = 'harian' | 'mingguan' | 'bulanan';
 export interface LaporanPenjualanData {
   periode: PeriodeLaporanPenjualan;
   totalPendapatan: number;
+  saldoDompet: number;
   jumlahPesanan: number;
   totalMenuTerjual: number;
   menuTerlaris: Array<{
@@ -1194,6 +1262,13 @@ export const konfirmasiPesananPenjual = (idPesanan: number) =>
     };
   }, Record<string, never>>(`/api/pesanan/${idPesanan}/konfirmasi`, {});
 
+export const tolakPesananPenjual = (idPesanan: number) =>
+  postJson<{
+    success: boolean;
+    message: string;
+    data: { idPesanan: number; statusPesanan: string };
+  }, Record<string, never>>(`/api/pesanan/${idPesanan}/tolak`, {});
+
 export const tandaiPesananDiantar = (idPesanan: number) =>
   postJson<{ success: boolean; message: string; data: any }, Record<string, never>>(
     `/api/pesanan/${idPesanan}/siap-diantar`,
@@ -1306,6 +1381,7 @@ const apiClient = {
   hapusItemKeranjang,
   kosongkanKeranjang,
   getVoucherAktif,
+  validasiVoucherPembeli,
   simpanPreferensiMakanan,
   lewatiPreferensiMakanan,
   getRiwayatPesanan,
@@ -1326,6 +1402,7 @@ const apiClient = {
   getPesananAktifPembeli,
   getPesananPenjual,
   konfirmasiPesananPenjual,
+  tolakPesananPenjual,
   tandaiPesananDiantar,
   selesaikanPesananPembeli,
   konfirmasiPesananDiterima,

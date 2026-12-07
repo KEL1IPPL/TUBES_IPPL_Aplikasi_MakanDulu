@@ -1,6 +1,8 @@
 'use strict';
 
-const reservasiStokPesanan = async (connection, idPesanan, jumlahPerMenu) => {
+const { kembalikanKuotaVoucher } = require('./layanan_voucher');
+
+const reservasiStokPesanan = async (connection, jumlahPerMenu) => {
   const reservasi = [...jumlahPerMenu.entries()].sort(([idA], [idB]) => idA - idB);
 
   for (const [idMenu, jumlah] of reservasi) {
@@ -14,56 +16,32 @@ const reservasiStokPesanan = async (connection, idPesanan, jumlahPerMenu) => {
     if (hasilUpdate.affectedRows !== 1) {
       return { idMenu };
     }
-
-    await connection.execute(
-      `INSERT INTO ReservasiStokPesanan (idPesanan, idMenu, jumlah, statusReservasi)
-       VALUES (?, ?, ?, 'reserved')`,
-      [idPesanan, idMenu, jumlah]
-    );
   }
 
   return null;
 };
 
-const tandaiReservasiStokTerpakai = async (connection, idPesanan) => {
-  await connection.execute(
-    `UPDATE ReservasiStokPesanan
-     SET statusReservasi = 'committed'
-     WHERE idPesanan = ? AND statusReservasi = 'reserved'`,
-    [idPesanan]
-  );
-};
-
-const lepaskanReservasiStok = async (connection, idPesanan) => {
-  const [reservasiRows] = await connection.execute(
-    `SELECT idMenu, jumlah
-     FROM ReservasiStokPesanan
-     WHERE idPesanan = ? AND statusReservasi = 'reserved'
-     FOR UPDATE`,
+const kembalikanStokPesanan = async (connection, idPesanan) => {
+  const [detailRows] = await connection.execute(
+    `SELECT idMenu, SUM(jumlah) AS jumlah
+     FROM DetailPesanan
+     WHERE idPesanan = ?
+     GROUP BY idMenu
+     ORDER BY idMenu`,
     [idPesanan]
   );
 
-  for (const reservasi of reservasiRows) {
+  for (const detail of detailRows) {
     const [hasilRestok] = await connection.execute(
       'UPDATE Menu SET stok = stok + ? WHERE idMenu = ?',
-      [reservasi.jumlah, reservasi.idMenu]
+      [detail.jumlah, detail.idMenu]
     );
     if (hasilRestok.affectedRows !== 1) {
-      throw new Error(`Menu ${reservasi.idMenu} tidak ditemukan saat mengembalikan stok.`);
-    }
-
-    const [hasilLepas] = await connection.execute(
-      `UPDATE ReservasiStokPesanan
-       SET statusReservasi = 'released'
-       WHERE idPesanan = ? AND idMenu = ? AND statusReservasi = 'reserved'`,
-      [idPesanan, reservasi.idMenu]
-    );
-    if (hasilLepas.affectedRows !== 1) {
-      throw new Error(`Reservasi stok pesanan ${idPesanan} berubah saat diproses.`);
+      throw new Error(`Menu ${detail.idMenu} tidak ditemukan saat mengembalikan stok pesanan ${idPesanan}.`);
     }
   }
 
-  return reservasiRows.reduce((total, row) => total + Number(row.jumlah), 0);
+  return detailRows.reduce((total, row) => total + Number(row.jumlah), 0);
 };
 
 const batalkanPesananBelumDibayar = async (idPesanan, statusPembayaranBaru) => {
@@ -76,7 +54,7 @@ const batalkanPesananBelumDibayar = async (idPesanan, statusPembayaranBaru) => {
     await connection.beginTransaction();
     transactionStarted = true;
     const [pesananRows] = await connection.execute(
-      `SELECT p.statusPesanan, b.statusPembayaran
+      `SELECT p.statusPesanan, p.idVoucher, b.statusPembayaran
        FROM Pesanan p
        JOIN Pembayaran b ON b.idPesanan = p.idPesanan
        WHERE p.idPesanan = ?
@@ -91,31 +69,35 @@ const batalkanPesananBelumDibayar = async (idPesanan, statusPembayaranBaru) => {
     }
 
     const pesanan = pesananRows[0];
-    const statusPembayaranTerminal = ['Kadaluarsa', 'Pembayaran Dibatalkan'];
-    const belumDibayar = pesanan.statusPembayaran === 'Menunggu Pembayaran';
-    const sebelumnyaDibatalkan =
-      pesanan.statusPesanan === 'Dibatalkan' &&
-      statusPembayaranTerminal.includes(pesanan.statusPembayaran);
-
     if (
-      (!belumDibayar && !sebelumnyaDibatalkan) ||
-      !['Menunggu Pembayaran', 'Dibatalkan'].includes(pesanan.statusPesanan)
+      pesanan.statusPembayaran !== 'Menunggu Pembayaran' ||
+      pesanan.statusPesanan !== 'Menunggu Pembayaran'
     ) {
       await connection.commit();
       transactionFinished = true;
       return { skipped: true, reason: 'Pesanan tidak lagi menunggu pembayaran.' };
     }
 
-    await connection.execute(
-      'UPDATE Pembayaran SET statusPembayaran = ?, tanggalPembayaran = NOW() WHERE idPesanan = ?',
+    const [updatePembayaran] = await connection.execute(
+      `UPDATE Pembayaran
+       SET statusPembayaran = ?, tanggalPembayaran = NOW()
+       WHERE idPesanan = ? AND statusPembayaran = 'Menunggu Pembayaran'`,
       [statusPembayaranBaru, idPesanan]
     );
-    await connection.execute(
+    const [updatePesanan] = await connection.execute(
       `UPDATE Pesanan SET statusPesanan = 'Dibatalkan'
-       WHERE idPesanan = ? AND statusPesanan IN ('Menunggu Pembayaran', 'Dibatalkan')`,
+       WHERE idPesanan = ? AND statusPesanan = 'Menunggu Pembayaran'`,
       [idPesanan]
     );
-    const jumlahDilepas = await lepaskanReservasiStok(connection, idPesanan);
+    if (updatePembayaran.affectedRows !== 1 || updatePesanan.affectedRows !== 1) {
+      throw new Error(`Status pesanan ${idPesanan} berubah ketika pembatalan diproses.`);
+    }
+
+    const jumlahStokDikembalikan = await kembalikanStokPesanan(connection, idPesanan);
+    const kuotaVoucherDikembalikan = await kembalikanKuotaVoucher(
+      connection,
+      pesanan.idVoucher
+    );
     await connection.commit();
     transactionFinished = true;
 
@@ -124,7 +106,8 @@ const batalkanPesananBelumDibayar = async (idPesanan, statusPembayaranBaru) => {
       idPesanan: Number(idPesanan),
       statusPembayaran: statusPembayaranBaru,
       statusPesanan: 'Dibatalkan',
-      jumlahStokDikembalikan: jumlahDilepas,
+      jumlahStokDikembalikan,
+      kuotaVoucherDikembalikan,
     };
   } catch (error) {
     if (transactionStarted && !transactionFinished) {
@@ -138,7 +121,6 @@ const batalkanPesananBelumDibayar = async (idPesanan, statusPembayaranBaru) => {
 
 module.exports = {
   reservasiStokPesanan,
-  tandaiReservasiStokTerpakai,
-  lepaskanReservasiStok,
+  kembalikanStokPesanan,
   batalkanPesananBelumDibayar,
 };

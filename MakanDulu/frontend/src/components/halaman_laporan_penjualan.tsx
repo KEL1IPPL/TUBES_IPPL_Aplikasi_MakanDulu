@@ -120,6 +120,23 @@ const HalamanLaporanPenjualan: React.FC<HalamanLaporanPenjualanProps> = ({
         </div>
       )}
 
+      <section className="bg-gradient-to-r from-[#e7fff4] to-white rounded-3xl p-6 border border-[#9fe8c5] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <span className="material-symbols-outlined text-2xl text-[#006c49]">account_balance_wallet</span>
+          <div>
+            <h2 className="text-xs font-bold text-[#004d33] uppercase tracking-wider">
+              Saldo Dompet Internal
+            </h2>
+            <p className="mt-1 text-[11px] text-[#356454]">
+              Dana pembayaran pesanan selesai tersimpan di saldo akun penjual. Fitur penarikan belum tersedia.
+            </p>
+          </div>
+        </div>
+        <span className="text-2xl sm:text-3xl font-black text-[#006c49]">
+          {isLoading ? 'Memuat...' : errorMessage ? '—' : formatRupiah(laporan?.saldoDompet || 0)}
+        </span>
+      </section>
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
         <div className="bg-white rounded-3xl p-6 border border-[#dee8ff] shadow-sm space-y-2">
           <span className="text-[11px] font-bold text-[#5a4138] uppercase tracking-wider block">

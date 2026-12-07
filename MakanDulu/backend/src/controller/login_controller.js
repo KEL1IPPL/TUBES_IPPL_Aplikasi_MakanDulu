@@ -35,7 +35,7 @@ const login = async (req, res) => {
       );
       if (rows.length > 0) {
         const r = rows[0];
-        let preferences = { tastes: ['pedas', 'gurih'], categories: ['ayam_bebek'], dietary: ['aman_lambung'] };
+        let preferences = { tastes: [], categories: [], dietary: [] };
         if (r.rasaFavorit) {
           try {
             preferences = {
@@ -129,7 +129,7 @@ const getProfile = async (req, res) => {
       );
       if (rows.length > 0) {
         const r = rows[0];
-        let preferences = { tastes: ['pedas', 'gurih'], categories: ['ayam_bebek'], dietary: ['aman_lambung'] };
+        let preferences = { tastes: [], categories: [], dietary: [] };
         if (r.rasaFavorit) {
           try {
             preferences = {

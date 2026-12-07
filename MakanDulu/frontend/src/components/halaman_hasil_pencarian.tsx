@@ -306,11 +306,9 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                     Cita rasa favorit:{' '}
                     <span className="font-bold text-[#cc4900]">
                       {(
-                        searchResult.preferensi?.rasaFavorit ||
-                        userPreferences?.tastes || [
-                          'pedas',
-                          'gurih',
-                        ]
+                        searchResult.preferensi?.rasaFavorit ??
+                        userPreferences?.tastes ??
+                        []
                       ).join(', ')}
                     </span>
                   </p>

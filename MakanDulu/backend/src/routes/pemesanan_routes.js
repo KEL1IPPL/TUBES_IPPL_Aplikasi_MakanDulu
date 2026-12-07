@@ -10,6 +10,16 @@ const {
 const { getVoucherAktif } = require('../controller/voucher_controller');
 const { autentikasiJWT } = require('../middleware/autentikasiJWT');
 
+const hanyaPembeli = (req, res, next) => {
+  if (req.user?.role !== 'Pembeli') {
+    return res.status(403).json({
+      success: false,
+      message: 'Hanya pembeli yang dapat membuat pesanan.',
+    });
+  }
+  return next();
+};
+
 // Helper middleware opsional jika token ada
 const autentikasiOpsional = (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -20,7 +30,7 @@ const autentikasiOpsional = (req, res, next) => {
 };
 
 // POST /api/pemesanan -> Buat pesanan & inisialisasi Midtrans Snap
-router.post('/', autentikasiOpsional, buatPesanan);
+router.post('/', autentikasiJWT, hanyaPembeli, buatPesanan);
 
 // GET /api/pemesanan/vouchers -> Ambil daftar voucher aktif dari DB
 router.get('/vouchers', getVoucherAktif);

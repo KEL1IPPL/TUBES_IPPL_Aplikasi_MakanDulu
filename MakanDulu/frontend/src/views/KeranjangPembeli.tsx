@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { CartItem, DeliveryAddress, PaymentMethod, EWalletProvider, BankProvider, Voucher, OrderSuccessMeta } from '../types';
 import { ModalVoucher } from '../components/ModalVoucher';
 import { jalankanCheckoutDanPembayaran } from '../utils/pembayaranMidtrans';
@@ -35,6 +35,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [customerNotes, setCustomerNotes] = useState('Mohon sambal dipisah dan perbanyak daun kemangi.');
   const [alertNotice, setAlertNotice] = useState<{ text: string; type: 'error' | 'warning' } | null>(null);
+  const checkoutLock = useRef(false);
 
   const shippingFee = cart.length > 0 ? 10000 : 0;
   const serviceFee = cart.length > 0 ? 2000 : 0;
@@ -44,6 +45,12 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
 
   const calculateDiscount = (voucher: Voucher | null, sub: number): number => {
     if (!voucher || sub === 0) return 0;
+    if (
+      voucher.validatedSubtotal === sub &&
+      typeof voucher.validatedDiscount === 'number'
+    ) {
+      return voucher.validatedDiscount;
+    }
     if (sub < voucher.minSpend) return 0;
     if (voucher.discountType === 'shipping') {
       return Math.min(voucher.discountValue, shippingFee);
@@ -100,6 +107,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
   };
 
   const handleSubmitCheckout = async () => {
+    if (checkoutLock.current) return;
     if (cart.length === 0) {
       showToast('Keranjang Kosong', 'Silakan pilih menu dari katalog terlebih dahulu.', true);
       return;
@@ -143,6 +151,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
         ? `Transfer Bank (${selectedBank})`
         : 'COD (Bayar Tunai di Tempat)';
 
+    checkoutLock.current = true;
     setIsSubmittingOrder(true);
 
     try {
@@ -156,6 +165,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
           })),
           alamatPengantaran: `${currentAddress.street}, ${currentAddress.details}`,
           kodeVoucher: appliedVoucher?.code,
+          idVoucher: appliedVoucher?.idVoucher,
           metodePembayaran: selectedPayment === 'cod' ? 'COD' : provider,
           ongkir: shippingFee + serviceFee,
           catatan: customerNotes,
@@ -166,10 +176,14 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
         paymentMethod: selectedPayment,
         providerLabel: provider,
         onOrderSuccess,
-        onFinishUi: () => setIsSubmittingOrder(false),
+        onFinishUi: () => {
+          checkoutLock.current = false;
+          setIsSubmittingOrder(false);
+        },
         showToast,
       });
     } catch (err) {
+      checkoutLock.current = false;
       setIsSubmittingOrder(false);
       showToast(
         'Gagal Membuat Pesanan',
@@ -684,6 +698,10 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
         selectedVoucher={appliedVoucher}
         onApplyVoucher={(vouch) => setAppliedVoucher(vouch)}
         subtotal={subtotal}
+        items={cart.map((item) => ({
+          idMenu: item.menuId || item.id,
+          qty: item.qty,
+        }))}
         showToast={showToast}
       />
     </div>

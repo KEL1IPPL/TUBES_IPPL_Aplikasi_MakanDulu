@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { OrderRecord, TrackingProgressBar } from '../types';
-import { COURIER_AVATAR_URL, POD_PHOTO_URL } from '../data/dataMock';
+import { COURIER_AVATAR_URL, POD_PHOTO_URL } from '../data/assets';
 import FormUlasan from './form_ulasan';
 import {
   getStatusPesananTracking,

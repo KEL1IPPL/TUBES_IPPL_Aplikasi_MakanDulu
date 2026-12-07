@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Voucher } from '../types';
 import apiClient from '../services/apiClient';
 
@@ -8,6 +8,7 @@ interface VoucherModalProps {
   selectedVoucher: Voucher | null;
   onApplyVoucher: (voucher: Voucher | null) => void;
   subtotal: number;
+  items: Array<{ idMenu: number | string; qty: number }>;
   showToast: (title: string, message: string, isError?: boolean) => void;
 }
 
@@ -17,12 +18,15 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
   selectedVoucher,
   onApplyVoucher,
   subtotal,
+  items,
   showToast
 }) => {
   const [customCode, setCustomCode] = useState('');
   const [tempSelected, setTempSelected] = useState<Voucher | null>(selectedVoucher);
   const [daftarVoucher, setDaftarVoucher] = useState<Voucher[]>([]);
   const [sedangMemuat, setSedangMemuat] = useState(false);
+  const [sedangMemvalidasi, setSedangMemvalidasi] = useState(false);
+  const validationLock = useRef(false);
 
   useEffect(() => {
     setTempSelected(selectedVoucher);
@@ -53,7 +57,60 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleApplyCustomCode = (e: React.FormEvent) => {
+  const terapkanVoucher = async (voucher: Voucher | null) => {
+    if (!voucher) {
+      onApplyVoucher(null);
+      setTempSelected(null);
+      return null;
+    }
+
+    if (validationLock.current) return null;
+    validationLock.current = true;
+    setSedangMemvalidasi(true);
+    try {
+      const response = await apiClient.validasiVoucherPembeli({
+        kodeVoucher: voucher.code,
+        idVoucher: voucher.idVoucher,
+        items,
+      });
+      const data = response.data;
+      const nilaiDiskon = Number(data.nilaiDiskon);
+      const isPersentase = data.jenisDiskon === 'Persentase';
+      const tervalidasi: Voucher = {
+        ...voucher,
+        id: `vouch-db-${data.idVoucher}`,
+        idVoucher: data.idVoucher,
+        idPenjual: data.idPenjual,
+        code: data.kodeVoucher,
+        title: `Potongan ${isPersentase ? `${nilaiDiskon}%` : `Rp ${nilaiDiskon.toLocaleString('id-ID')}`}`,
+        description: `Diskon berlaku untuk pesanan toko. Sisa kuota: ${data.kuota}.`,
+        discountType: isPersentase ? 'percentage' : 'fixed',
+        discountValue: nilaiDiskon,
+        minSpend: 0,
+        expiryDate: voucher.expiryDate || new Date(data.tanggalBerakhir).toLocaleDateString('id-ID'),
+        tag: voucher.tag || 'Promo Toko',
+        kuota: data.kuota,
+        isActive: true,
+        validatedSubtotal: data.subtotal,
+        validatedDiscount: data.nominalDiskon,
+      };
+      setTempSelected(tervalidasi);
+      onApplyVoucher(tervalidasi);
+      return data;
+    } catch (error) {
+      showToast(
+        'Voucher Tidak Bisa Digunakan',
+        error instanceof Error ? error.message : 'Gagal memvalidasi voucher.',
+        true
+      );
+      return null;
+    } finally {
+      validationLock.current = false;
+      setSedangMemvalidasi(false);
+    }
+  };
+
+  const handleApplyCustomCode = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = customCode.trim().toUpperCase();
     if (!cleanCode) {
@@ -65,29 +122,37 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
       (v) => v.code.toUpperCase() === cleanCode
     );
 
-    if (matched) {
-      if (subtotal < matched.minSpend) {
-        showToast(
-          'Syarat Belanja Belum Cukup',
-          `Minimal belanja untuk kode ${matched.code} adalah Rp ${matched.minSpend.toLocaleString('id-ID')}. Total pesanan Anda: Rp ${subtotal.toLocaleString('id-ID')}.`,
-          true
-        );
-        return;
-      }
-      setTempSelected(matched);
-      onApplyVoucher(matched);
+    const candidate: Voucher = matched
+      ? { ...matched, idVoucher: undefined }
+      : {
+          id: '',
+          code: cleanCode,
+          title: 'Voucher Toko',
+          description: 'Voucher sedang divalidasi.',
+          discountType: 'fixed',
+          discountValue: 0,
+          minSpend: 0,
+          expiryDate: '',
+          tag: 'Promo Toko',
+        };
+    const result = await terapkanVoucher(candidate);
+    if (result) {
+      setCustomCode('');
       onClose();
-      showToast('Voucher Berhasil Digunakan!', `Kode ${matched.code} aktif memotong pembayaran.`);
-    } else {
       showToast(
-        'Voucher Tidak Ditemukan',
-        `Kode voucher '${cleanCode}' tidak valid, kuota habis, atau sudah kedaluwarsa. Pilih voucher aktif yang tersedia di bawah.`,
-        true
+        'Voucher Berhasil Digunakan!',
+        `Kode ${result.kodeVoucher} aktif dengan potongan Rp ${Number(result.nominalDiskon).toLocaleString('id-ID')}.`
       );
     }
   };
 
   const calculateDiscountPreview = (voucher: Voucher): number => {
+    if (
+      voucher.validatedSubtotal === subtotal &&
+      typeof voucher.validatedDiscount === 'number'
+    ) {
+      return voucher.validatedDiscount;
+    }
     if (voucher.discountType === 'shipping') {
       return voucher.discountValue;
     }
@@ -102,18 +167,22 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
     return 0;
   };
 
-  const handleConfirmSelection = () => {
-    onApplyVoucher(tempSelected);
-    if (tempSelected) {
-      const discountAmount = calculateDiscountPreview(tempSelected);
+  const handleConfirmSelection = async () => {
+    if (sedangMemvalidasi) return;
+    if (!tempSelected) {
+      onApplyVoucher(null);
+      onClose();
+      return;
+    }
+
+    const result = await terapkanVoucher(tempSelected);
+    if (result) {
       showToast(
         'Voucher Diterapkan!',
-        `Voucher ${tempSelected.code} berhasil dipasang! Hemat Rp ${discountAmount.toLocaleString('id-ID')}.`
+        `Voucher ${result.kodeVoucher} berhasil dipasang! Hemat Rp ${Number(result.nominalDiskon).toLocaleString('id-ID')}.`
       );
-    } else {
-      showToast('Voucher Dilepas', 'Potongan diskon voucher telah dihapus.');
+      onClose();
     }
-    onClose();
   };
 
   const handleRemoveVoucher = () => {
@@ -156,15 +225,17 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
               type="text"
               value={customCode}
               onChange={(e) => setCustomCode(e.target.value)}
+              disabled={sedangMemvalidasi}
               placeholder="Masukkan kode promo (contoh: NASGORHEMAT)..."
               className="w-full pl-10 pr-3 py-2.5 rounded-xl bg-[#f0f3ff] text-xs font-mono font-bold text-[#111c2d] border border-[#dee8ff] focus:bg-white focus:ring-2 focus:ring-[#a33900] outline-none uppercase placeholder:font-sans placeholder:normal-case placeholder:font-normal"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2.5 bg-[#111c2d] hover:bg-[#263143] text-white text-xs font-bold rounded-xl transition-all shadow-xs shrink-0"
+            disabled={sedangMemvalidasi}
+            className="px-4 py-2.5 bg-[#111c2d] hover:bg-[#263143] text-white text-xs font-bold rounded-xl transition-all shadow-xs shrink-0 disabled:opacity-60"
           >
-            Terapkan
+            {sedangMemvalidasi ? 'Memeriksa...' : 'Terapkan'}
           </button>
         </form>
 
@@ -272,8 +343,9 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
           {tempSelected ? (
             <button
               type="button"
+              disabled={sedangMemvalidasi}
               onClick={handleRemoveVoucher}
-              className="text-xs font-bold text-[#ba1a1a] hover:underline px-2 py-2"
+              className="text-xs font-bold text-[#ba1a1a] hover:underline px-2 py-2 disabled:opacity-50"
             >
               Hapus Voucher
             </button>
@@ -284,17 +356,19 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={sedangMemvalidasi}
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl text-xs font-bold text-[#5a4138] hover:bg-[#f0f3ff] transition-colors"
+              className="px-4 py-2.5 rounded-xl text-xs font-bold text-[#5a4138] hover:bg-[#f0f3ff] transition-colors disabled:opacity-50"
             >
               Batal
             </button>
             <button
               type="button"
+              disabled={sedangMemvalidasi}
               onClick={handleConfirmSelection}
-              className="px-5 py-2.5 rounded-xl bg-[#a33900] hover:bg-[#cc4900] text-white text-xs font-bold transition-all shadow-sm"
+              className="px-5 py-2.5 rounded-xl bg-[#a33900] hover:bg-[#cc4900] text-white text-xs font-bold transition-all shadow-sm disabled:opacity-60"
             >
-              Gunakan Voucher
+              {sedangMemvalidasi ? 'Memeriksa...' : 'Gunakan Voucher'}
             </button>
           </div>
         </div>

@@ -40,7 +40,7 @@ const ambilLaporanPenjualan = async (req, res) => {
 
   try {
     const filterPesanan = `p.idPenjual = ? AND p.statusPesanan = 'Pesanan Selesai' AND ${konfigurasiPeriode.filter}`;
-    const [[ringkasanRows], [menuRows], [trenRows], [jumlahItemRows]] = await Promise.all([
+    const [[ringkasanRows], [menuRows], [trenRows], [jumlahItemRows], [saldoRows]] = await Promise.all([
       db.execute(
         `SELECT
            COUNT(DISTINCT p.idPesanan) AS jumlahPesanan,
@@ -84,16 +84,25 @@ const ambilLaporanPenjualan = async (req, res) => {
          WHERE ${filterPesanan}`,
         [idPenjual]
       ),
+      db.execute(
+        `SELECT COALESCE(
+           (SELECT saldo FROM Penjual WHERE idPenjual = ?),
+           0
+         ) AS saldoDompet`,
+        [idPenjual]
+      ),
     ]);
 
     const [ringkasan] = ringkasanRows;
     const [jumlahItem] = jumlahItemRows;
+    const [saldo] = saldoRows;
 
     return res.json({
       success: true,
       data: {
         periode,
         totalPendapatan: Number(ringkasan.totalPendapatan || 0),
+        saldoDompet: Number(saldo.saldoDompet || 0),
         jumlahPesanan: Number(ringkasan.jumlahPesanan || 0),
         totalMenuTerjual: Number(jumlahItem.totalMenuTerjual || 0),
         menuTerlaris: menuRows.map((menu) => ({

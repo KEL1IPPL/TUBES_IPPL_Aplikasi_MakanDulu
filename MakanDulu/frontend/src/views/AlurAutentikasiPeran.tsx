@@ -162,14 +162,9 @@ const AlurAutentikasiPeran: React.FC<AlurAutentikasiPeranProps> = ({
                   address: '',
                   role: 'Pembeli',
                 }),
-                preferences: updatedPreferences || tempProfile?.preferences,
+                preferences: updatedPreferences ?? tempProfile?.preferences,
               };
               onSuccess(finalProfile);
-            }}
-            onSkip={() => {
-              if (tempProfile) {
-                onSuccess(tempProfile);
-              }
             }}
             showToast={showToast}
           />

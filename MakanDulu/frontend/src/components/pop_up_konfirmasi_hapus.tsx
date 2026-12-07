@@ -4,6 +4,7 @@ interface PopupKonfirmasiHapusProps {
   isOpen: boolean;
   title: string;
   itemType?: 'menu' | 'voucher' | 'item';
+  isLoading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -12,6 +13,7 @@ const PopupKonfirmasiHapus: React.FC<PopupKonfirmasiHapusProps> = ({
   isOpen,
   title,
   itemType = 'menu',
+  isLoading = false,
   onConfirm,
   onCancel
 }) => {
@@ -29,8 +31,13 @@ const PopupKonfirmasiHapus: React.FC<PopupKonfirmasiHapusProps> = ({
             Hapus {itemType === 'menu' ? 'Menu' : itemType === 'voucher' ? 'Voucher' : 'Item'}?
           </h3>
           <p className="text-xs text-[#5a4138] mt-1.5 leading-relaxed">
-            Apakah Anda yakin ingin menghapus <strong className="text-[#ba1a1a]">"{title}"</strong>?
-            Tindakan ini permanen dan tidak dapat dibatalkan.
+            {itemType === 'voucher'
+              ? 'Apakah Anda yakin ingin menghapus voucher '
+              : 'Apakah Anda yakin ingin menghapus '}
+            <strong className="text-[#ba1a1a]">"{title}"</strong>
+            {itemType === 'voucher'
+              ? '? Voucher akan dinonaktifkan dan riwayat pesanan tetap tersimpan.'
+              : '? Tindakan ini permanen dan tidak dapat dibatalkan.'}
           </p>
         </div>
 
@@ -38,6 +45,7 @@ const PopupKonfirmasiHapus: React.FC<PopupKonfirmasiHapusProps> = ({
           <button
             type="button"
             onClick={onCancel}
+            disabled={isLoading}
             className="flex-1 py-3 px-4 rounded-xl border border-[#dee8ff] text-xs font-bold text-[#5a4138] hover:bg-[#f0f3ff] transition-all"
           >
             Batal
@@ -45,10 +53,11 @@ const PopupKonfirmasiHapus: React.FC<PopupKonfirmasiHapusProps> = ({
           <button
             type="button"
             onClick={onConfirm}
-            className="flex-1 py-3 px-4 rounded-xl bg-[#ba1a1a] hover:bg-[#93000a] text-white text-xs font-bold shadow-md transition-all flex items-center justify-center gap-1.5 active:scale-95"
+            disabled={isLoading}
+            className="flex-1 py-3 px-4 rounded-xl bg-[#ba1a1a] hover:bg-[#93000a] text-white text-xs font-bold shadow-md transition-all flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-60"
           >
-            <span className="material-symbols-outlined text-base">delete</span>
-            <span>Iya, Hapus</span>
+            <span className="material-symbols-outlined text-base">{isLoading ? 'hourglass_top' : 'delete'}</span>
+            <span>{isLoading ? 'Memproses...' : 'Ya, Hapus'}</span>
           </button>
         </div>
       </div>

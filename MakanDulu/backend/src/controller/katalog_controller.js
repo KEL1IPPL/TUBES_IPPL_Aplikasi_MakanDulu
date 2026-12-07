@@ -104,7 +104,7 @@ const mapTokoRow = (p) => {
 //ambil preferensi pembeli dari Entity PreferensiMakanan
 const ambilPreferensiPembeli = async (idPembeli) => {
   if (!idPembeli) {
-    return { rasaFavorit: ['pedas', 'gurih'], kategoriFavorit: [], polaMakan: [] };
+    return { rasaFavorit: [], kategoriFavorit: [], polaMakan: [] };
   }
 
   try {
@@ -127,7 +127,7 @@ const ambilPreferensiPembeli = async (idPembeli) => {
     console.error('[ambilPreferensiPembeli] Error:', err.message);
   }
 
-  return { rasaFavorit: ['pedas', 'gurih'], kategoriFavorit: [], polaMakan: [] };
+  return { rasaFavorit: [], kategoriFavorit: [], polaMakan: [] };
 };
 
 // Helper internal: hitung rekomendasi menu berdasarkan preferensi

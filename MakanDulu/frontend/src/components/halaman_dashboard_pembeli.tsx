@@ -100,7 +100,7 @@ const HalamanDashboardPembeli: React.FC<HalamanDashboardPembeliProps> = ({
               <p className="text-[11px] text-[#5a4138]">
                 Disaring otomatis berdasarkan cita rasa:{' '}
                 <span className="font-bold text-[#a33900]">
-                  {(userPreferences?.tastes || ['pedas', 'gurih']).join(', ')}
+                  {(userPreferences?.tastes ?? []).join(', ')}
                 </span>
               </p>
             </div>

@@ -28,6 +28,7 @@ const formBuktiPengantaranRoutes = require('./routes/form_bukti_pengantaran_rout
 const keranjangRoutes  = require('./routes/keranjang_routes');   // ← Keranjang Pembeli
 const ulasanRoutes     = require('./routes/ulasan_routes');      // ← Ulasan & Rating Pesanan
 const laporanPenjualanRoutes = require('./routes/laporan_penjualan_routes');
+const voucherRoutes       = require('./routes/voucher_routes');
 const { verifikasiMailer } = require('./services/mailtrap');
 const { pulihkanTimerSaatStartup } = require('./controller/timer_controller');
 const { mulaiSchedulerAutoComplete } = require('./controller/controller_auto_complete');
@@ -76,6 +77,7 @@ app.use('/api/form-bukti-pengantaran',     formBuktiPengantaranRoutes);
 app.use('/api/keranjang',                  keranjangRoutes);
 app.use('/api/ulasan',                     ulasanRoutes);
 app.use('/api/laporan-penjualan',          laporanPenjualanRoutes);
+app.use('/api/voucher',                    voucherRoutes);
 
 // Rute OCR dokumen legalitas penjual (KTP, NPWP, NIB)
 app.use('/api/dokumen',    ocrRoutes);

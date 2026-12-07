@@ -10,9 +10,13 @@ const timerController = require('./timer_controller');
 const layananNotifikasi = require('../services/layanan_notifikasi');
 const {
   reservasiStokPesanan,
-  tandaiReservasiStokTerpakai,
   batalkanPesananBelumDibayar,
 } = require('../services/layanan_reservasi_stok');
+const {
+  BIAYA_ONGKIR_DAN_LAYANAN,
+  normalisasiIdMenu,
+  validasiVoucherCheckout,
+} = require('../services/layanan_voucher');
 const { autoCancelPesanan } = require('./pesanan_controller');
 
 const isMetodeCOD = (metode = '') => {
@@ -97,7 +101,6 @@ const aktifkanPesananSetelahPembayaran = async (idPesanan) => {
       shouldStartTimer = true;
     }
 
-    await tandaiReservasiStokTerpakai(connection, id);
     await connection.commit();
     transactionStarted = false;
     transactionFinished = true;
@@ -145,25 +148,28 @@ const aktifkanPesananSetelahPembayaran = async (idPesanan) => {
 
 // 1. BUAT PESANAN (Checkout & Inisialisasi Pembayaran Midtrans)
 const buatPesanan = async (req, res) => {
+  const idPembeli = Number(req.user?.id);
+  if (req.user?.role !== 'Pembeli' || !Number.isSafeInteger(idPembeli) || idPembeli <= 0) {
+    return res.status(403).json({
+      success: false,
+      message: 'Hanya pembeli yang dapat membuat pesanan.',
+    });
+  }
+
   const connection = await db.getConnection();
   let transactionStarted = false;
   let transactionCommitted = false;
   try {
-    const idPembeliToken = req.user?.id;
     const {
-      idPembeli: idPembeliBody,
-      idPenjual: idPenjualBody,
+      idVoucher: idVoucherBody,
       items = [],
       alamatPengantaran,
       kodeVoucher,
       metodePembayaran = 'Midtrans',
-      ongkir = 10000,
       catatan,
-    } = req.body;
+    } = req.body || {};
 
-    const idPembeli = idPembeliToken || idPembeliBody || 1;
-
-    if (!items || items.length === 0) {
+    if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
         message: 'Keranjang belanja kosong. Pilih minimal satu menu.',
@@ -182,21 +188,20 @@ const buatPesanan = async (req, res) => {
       'SELECT idPembeli, nama, email, nomorTelepon, alamat FROM Pembeli WHERE idPembeli = ?',
       [idPembeli]
     );
-    const pembeli = pembeliRows[0] || {
-      idPembeli,
-      nama: req.user?.nama || 'Pembeli MakanDulu',
-      email: req.user?.email || 'pembeli@makandulu.id',
-      nomorTelepon: '081234567890',
-      alamat: alamatPengantaran,
-    };
+    const pembeli = pembeliRows[0];
+    if (!pembeli) {
+      return res.status(401).json({
+        success: false,
+        message: 'Akun pembeli tidak ditemukan. Silakan login kembali.',
+      });
+    }
 
     // Ambil semua idMenu dari items
-    const menuIds = items.map((it) => {
-      const rawId = it.idMenu || it.menuId || it.id;
-      return typeof rawId === 'string' ? Number(rawId.replace(/\D/g, '')) : Number(rawId);
-    }).filter(Boolean);
+    const menuIds = items.map((item) =>
+      normalisasiIdMenu(item?.idMenu ?? item?.menuId ?? item?.id)
+    );
 
-    if (menuIds.length === 0) {
+    if (menuIds.some((idMenu) => !idMenu)) {
       return res.status(400).json({
         success: false,
         message: 'Menu yang dipilih tidak valid.',
@@ -221,8 +226,8 @@ const buatPesanan = async (req, res) => {
 
     const qtyPerMenu = new Map();
     const itemMenuIds = [];
-    for (const it of items) {
-      const mId = typeof it.idMenu === 'number' ? it.idMenu : Number(String(it.idMenu || it.menuId || it.id).replace(/\D/g, ''));
+    for (const [index, it] of items.entries()) {
+      const mId = menuIds[index];
       const menuDb = menuMap.get(mId);
 
       if (!menuDb) {
@@ -280,7 +285,16 @@ const buatPesanan = async (req, res) => {
     }
 
     // Tentukan idPenjual dari hidangan yang dipesan
-    const idPenjual = idPenjualBody || menuRows[0]?.idPenjual || 1;
+    const pemilikMenu = Number(menuRows[0]?.idPenjual);
+    if (menuRows.some((menu) => Number(menu.idPenjual) !== pemilikMenu)) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(400).json({
+        success: false,
+        message: 'Dalam satu pesanan, menu harus berasal dari toko yang sama.',
+      });
+    }
+    const idPenjual = pemilikMenu;
 
     // Hitung subtotal item dari harga resmi database
     let totalHargaItem = 0;
@@ -300,43 +314,56 @@ const buatPesanan = async (req, res) => {
       };
     });
 
-    // --- LANGKAH 13 & 14: Validasi Voucher (Entity Voucher) ---
+    // Validate and reserve the voucher quota in the same transaction as the order.
     let idVoucher = null;
     let totalDiskon = 0;
     let kodeVoucherAktif = null;
 
-    if (kodeVoucher && String(kodeVoucher).trim()) {
-      const [voucherRows] = await connection.execute(
-        `SELECT idVoucher, idPenjual, kodeVoucher, jenisDiskon, nilaiDiskon, kuota, tanggalBerakhir 
-         FROM Voucher 
-         WHERE kodeVoucher = ? AND tanggalBerakhir >= NOW()`,
-        [String(kodeVoucher).trim().toUpperCase()]
+    const adaKodeVoucher = kodeVoucher !== undefined && kodeVoucher !== null;
+    const adaIdVoucher =
+      idVoucherBody !== undefined && idVoucherBody !== null && idVoucherBody !== '';
+    if (adaKodeVoucher || adaIdVoucher) {
+      const hasilVoucher = await validasiVoucherCheckout(connection, {
+        idVoucher: idVoucherBody,
+        kodeVoucher,
+        idPenjual,
+        subtotal: totalHargaItem,
+        lock: true,
+      });
+      if (hasilVoucher.error) {
+        await connection.rollback();
+        transactionStarted = false;
+        return res.status(hasilVoucher.error.status).json({
+          success: false,
+          code: hasilVoucher.error.code,
+          message: hasilVoucher.error.message,
+        });
+      }
+
+      const voucher = hasilVoucher.value;
+      idVoucher = voucher.idVoucher;
+      kodeVoucherAktif = voucher.kodeVoucher;
+      totalDiskon = voucher.nominalDiskon;
+
+      const [kuotaResult] = await connection.execute(
+        `UPDATE Voucher
+         SET kuota = kuota - 1
+         WHERE idVoucher = ? AND statusAktif = 1 AND kuota > 0 AND tanggalBerakhir >= NOW()`,
+        [idVoucher]
       );
-
-      if (voucherRows.length > 0 && voucherRows[0].kuota > 0) {
-        const v = voucherRows[0];
-        idVoucher = v.idVoucher;
-        kodeVoucherAktif = v.kodeVoucher;
-
-        if (v.jenisDiskon === 'Persentase') {
-          totalDiskon = Math.round((totalHargaItem * Number(v.nilaiDiskon)) / 100);
-        } else {
-          totalDiskon = Math.round(Number(v.nilaiDiskon));
-        }
-
-        // Diskon tidak boleh melebihi total belanja item
-        totalDiskon = Math.min(totalDiskon, totalHargaItem);
-
-        // Kurangi kuota voucher 1
-        await connection.execute(
-          'UPDATE Voucher SET kuota = GREATEST(0, kuota - 1) WHERE idVoucher = ?',
-          [v.idVoucher]
-        );
+      if (kuotaResult.affectedRows !== 1) {
+        await connection.rollback();
+        transactionStarted = false;
+        return res.status(409).json({
+          success: false,
+          code: 'VOUCHER_UNAVAILABLE',
+          message: 'Voucher sudah tidak tersedia. Pilih voucher lain sebelum checkout.',
+        });
       }
     }
 
     // Total akhir yang harus dibayar pembeli (Item - Diskon + Ongkir)
-    const biayaOngkir = Math.max(0, Math.round(Number(ongkir) || 0));
+    const biayaOngkir = BIAYA_ONGKIR_DAN_LAYANAN;
     const totalBayar = Math.max(0, totalHargaItem - totalDiskon + biayaOngkir);
 
     // Tentukan status awal berdasarkan metode pembayaran:
@@ -367,7 +394,7 @@ const buatPesanan = async (req, res) => {
     const idPesanan = pesananResult.insertId;
     const orderId = `MD-${idPesanan}-${Date.now().toString().slice(-6)}`;
 
-    const konflikReservasi = await reservasiStokPesanan(connection, idPesanan, qtyPerMenu);
+    const konflikReservasi = await reservasiStokPesanan(connection, qtyPerMenu);
     if (konflikReservasi) {
       const menu = menuMap.get(konflikReservasi.idMenu);
       await connection.rollback();
@@ -491,10 +518,6 @@ const buatPesanan = async (req, res) => {
           message: 'Gagal inisialisasi Midtrans Snap: ' + midtransError.message,
         });
       }
-    }
-
-    if (!isCOD && totalBayar === 0) {
-      await tandaiReservasiStokTerpakai(connection, idPesanan);
     }
 
     // Commit transaksi pesanan ke database

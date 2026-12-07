@@ -10,19 +10,16 @@ import {
   PembeliTab,
   PenjualTab,
   UserProfile,
+  UserPreferences,
   MenuItem,
   StoreProfile
 } from './types/tipeData';
-import {
-  INITIAL_MENU_ITEMS,
-  DEFAULT_DELIVERY_ADDRESS,
-  POD_PHOTO_URL,
-  STORE_PROFILES
-} from './data/dataMock';
+import { POD_PHOTO_URL } from './data/assets';
 import {
   muatDariPenyimpanan,
   simpanKePenyimpanan,
   resetSemuaPenyimpanan,
+  hapusDataTersinkronDatabase,
   KUNCI_STORAGE
 } from './utils/penyimpananLokal';
 import { NavigasiAtas } from './components/NavigasiAtas';
@@ -44,6 +41,19 @@ import { ProfilToko } from './views/ProfilToko';
 import { usePreferensiMakanan } from './hooks/usePreferensiMakanan';
 import apiClient, { getMenus, toggleMenuStatus, updateMenu, MenuApiItem, getProfilPengguna } from './services/apiClient';
 
+const ALAMAT_KOSONG: DeliveryAddress = {
+  label: 'Rumah',
+  street: '',
+  details: '',
+  notes: '',
+};
+
+const PREFERENSI_KOSONG: UserPreferences = {
+  tastes: [],
+  categories: [],
+  dietary: [],
+};
+
 export default function AplikasiUtama() {
   const { simpan: simpanPreferensi } = usePreferensiMakanan();
   // Tahap Aplikasi: 'select_role' (Halaman Depan) -> 'auth' (Daftar / Login) -> 'app' (Workspace)
@@ -55,18 +65,11 @@ export default function AplikasiUtama() {
   );
 
   // Profil Pengguna (menyimpan detail akun login langsung dari database)
-  const [profilPengguna, setProfilPengguna] = useState<UserProfile | null>(() => {
-    const tersimpan = muatDariPenyimpanan<UserProfile | null>(KUNCI_STORAGE.PROFIL, null);
-    // Bersihkan data profil lokal mock jika tersisa
-    if (tersimpan && tersimpan.email === 'siti.rahma@domain.com') {
-      localStorage.removeItem(KUNCI_STORAGE.PROFIL);
-      return null;
-    }
-    return tersimpan;
-  });
+  const [profilPengguna, setProfilPengguna] = useState<UserProfile | null>(null);
 
   // Validasi sesi token & perbarui profil real dari database saat aplikasi dimuat
   useEffect(() => {
+    hapusDataTersinkronDatabase();
     const token = localStorage.getItem('makandulu_token');
     if (token) {
       getProfilPengguna()
@@ -87,7 +90,6 @@ export default function AplikasiUtama() {
         .catch(() => {
           // Token tidak valid atau sesi kedaluwarsa
           localStorage.removeItem('makandulu_token');
-          localStorage.removeItem(KUNCI_STORAGE.PROFIL);
           setProfilPengguna(null);
         });
     }
@@ -95,7 +97,7 @@ export default function AplikasiUtama() {
 
   // Tab aktif ruang kerja
   const [tabAktifPembeli, setTabAktifPembeli] = useState<PembeliTab>('katalog');
-  const [tabAktifPenjual, setTabAktifPenjual] = useState<PenjualTab>('pesanan');
+  const [tabAktifPenjual, setTabAktifPenjual] = useState<PenjualTab>('dashboard');
 
   // Status modal preferensi & profil
   const [modalPreferensiTerbuka, setModalPreferensiTerbuka] = useState(false);
@@ -109,22 +111,16 @@ export default function AplikasiUtama() {
   // Status tampilan profil toko (saat pembeli memilih salah satu mitra resto)
   const [namaTokoDilihat, setNamaTokoDilihat] = useState<string | null>(null);
 
-  // Status data domain aplikasi dengan LocalStorage persistence
-  const [daftarMenu, setDaftarMenu] = useState<MenuItem[]>(() =>
-    muatDariPenyimpanan(KUNCI_STORAGE.MENU, INITIAL_MENU_ITEMS)
-  );
+  // Data menu, keranjang, dan pesanan dimuat dari database.
+  const [daftarMenu, setDaftarMenu] = useState<MenuItem[]>([]);
   // Status sinkronisasi mitra toko dan rekomendasi dari database
   const [daftarToko, setDaftarToko] = useState<StoreProfile[]>([]);
   const [daftarRekomendasi, setDaftarRekomendasi] = useState<MenuItem[]>([]);
-  const [keranjang, setKeranjang] = useState<CartItem[]>(() =>
-    muatDariPenyimpanan(KUNCI_STORAGE.KERANJANG, [])
-  );
+  const [keranjang, setKeranjang] = useState<CartItem[]>([]);
   const [alamatTujuanSaatIni, setAlamatTujuanSaatIni] = useState<DeliveryAddress>(() =>
-    muatDariPenyimpanan(KUNCI_STORAGE.ALAMAT, DEFAULT_DELIVERY_ADDRESS)
+    muatDariPenyimpanan(KUNCI_STORAGE.ALAMAT, ALAMAT_KOSONG)
   );
-  const [pesananSaatIni, setPesananSaatIni] = useState<OrderRecord | null>(() =>
-    muatDariPenyimpanan(KUNCI_STORAGE.PESANAN_AKTIF, null)
-  );
+  const [pesananSaatIni, setPesananSaatIni] = useState<OrderRecord | null>(null);
 
   // Status modal alamat
   const [modalAlamatTerbuka, setModalAlamatTerbuka] = useState(false);
@@ -241,9 +237,9 @@ useEffect(() => {
             return {
               ...prev,
               preferences: {
-                tastes: resData.preferensi.rasaFavorit || prev.preferences?.tastes || ['pedas', 'gurih'],
-                categories: resData.preferensi.kategoriFavorit || prev.preferences?.categories || ['ayam_bebek'],
-                dietary: resData.preferensi.polaMakan || prev.preferences?.dietary || ['aman_lambung'],
+                tastes: resData.preferensi.rasaFavorit ?? [],
+                categories: resData.preferensi.kategoriFavorit ?? [],
+                dietary: resData.preferensi.polaMakan ?? [],
               },
             };
           });
@@ -342,12 +338,12 @@ useEffect(() => {
   };
 
   useEffect(() => {
-    if (peranPengguna !== 'Pembeli' || tahapAplikasi !== 'app') return;
+    if (peranPengguna !== 'Pembeli' || tahapAplikasi !== 'app' || !profilPengguna?.id) return;
 
-    muatKatalogDanStatusMenu(profilPengguna?.id);
+    muatKatalogDanStatusMenu(profilPengguna.id);
     // Sinkronisasi data keranjang dari database pembeli (tabel Keranjang & ItemKeranjang)
     apiClient
-      .getKeranjang(profilPengguna?.id)
+      .getKeranjang(profilPengguna.id)
       .then((res) => {
         if (res.success && res.data && Array.isArray(res.data.items)) {
           const cartFromDb = res.data.items.map((it) => ({
@@ -369,7 +365,7 @@ useEffect(() => {
       });
 
     // Sinkronisasi pesanan aktif Pembeli dari database (tracking_pesanan_controller) saat login/reload
-    muatPesananAktifPembeli(profilPengguna?.id);
+    muatPesananAktifPembeli(profilPengguna.id);
   }, [peranPengguna, tahapAplikasi, profilPengguna?.id]);
 
   // Notifikasi real-time (layanan_notifikasi -> Penjual & Pembeli)
@@ -414,24 +410,8 @@ useEffect(() => {
   }, [peranPengguna]);
   
   useEffect(() => {
-    simpanKePenyimpanan(KUNCI_STORAGE.PROFIL, profilPengguna);
-  }, [profilPengguna]);
-
-  useEffect(() => {
-    simpanKePenyimpanan(KUNCI_STORAGE.MENU, daftarMenu);
-  }, [daftarMenu]);
-
-  useEffect(() => {
-    simpanKePenyimpanan(KUNCI_STORAGE.KERANJANG, keranjang);
-  }, [keranjang]);
-
-  useEffect(() => {
     simpanKePenyimpanan(KUNCI_STORAGE.ALAMAT, alamatTujuanSaatIni);
   }, [alamatTujuanSaatIni]);
-
-  useEffect(() => {
-    simpanKePenyimpanan(KUNCI_STORAGE.PESANAN_AKTIF, pesananSaatIni);
-  }, [pesananSaatIni]);
 
   useEffect(() => {
     simpanKePenyimpanan(KUNCI_STORAGE.STATUS_TOKO, statusTokoBuka);
@@ -576,16 +556,15 @@ useEffect(() => {
   const tanganiResetData = () => {
     resetSemuaPenyimpanan();
     localStorage.removeItem('makandulu_token');
-    localStorage.removeItem(KUNCI_STORAGE.PROFIL);
-    setDaftarMenu(INITIAL_MENU_ITEMS);
+    setDaftarMenu([]);
     setKeranjang([]);
-    setAlamatTujuanSaatIni(DEFAULT_DELIVERY_ADDRESS);
+    setAlamatTujuanSaatIni(ALAMAT_KOSONG);
     setPesananSaatIni(null);
     setStatusTokoBuka(true);
     setProfilPengguna(null);
     setTahapAplikasi('select_role');
     setPeranPengguna(null);
-    tampilkanToast('Data Direset', 'Semua data dan sesi login telah dibersihkan.');
+    tampilkanToast('Data Direset', 'Penyimpanan lokal dan sesi login dibersihkan. Data database tidak dihapus.');
   };
 
   // Handler keberhasilan checkout
@@ -649,7 +628,6 @@ useEffect(() => {
   // Handler keluar / ganti peran
   const tanganiKeluarKeLanding = () => {
     localStorage.removeItem('makandulu_token');
-    localStorage.removeItem(KUNCI_STORAGE.PROFIL);
     setProfilPengguna(null);
     setPeranPengguna(null);
     setTahapAplikasi('select_role');
@@ -660,6 +638,9 @@ useEffect(() => {
   };
 
   const totalJumlahItemKeranjang = keranjang.reduce((acc, x) => acc + x.qty, 0);
+  const tokoYangDilihat = namaTokoDilihat
+    ? daftarToko.find((t) => t.name.toLowerCase() === namaTokoDilihat.toLowerCase())
+    : undefined;
 
   // Komponen Notifikasi Toast
   const elemenToast = pemberitahuanToast.tampil && (
@@ -719,6 +700,9 @@ useEffect(() => {
               ...profil,
               role: peranPengguna,
             });
+            if (peranPengguna === 'Penjual') {
+              setTabAktifPenjual('dashboard');
+            }
             if (peranPengguna === 'Pembeli' && profil.address) {
               setAlamatTujuanSaatIni({
                 label: 'Alamat Utama',
@@ -798,38 +782,28 @@ useEffect(() => {
           <>
             {tabAktifPembeli === 'katalog' && (
               namaTokoDilihat ? (
-                <ProfilToko
-                  storeProfile={
-                    daftarToko.find((t) => t.name.toLowerCase() === namaTokoDilihat.toLowerCase()) ||
-                    STORE_PROFILES[namaTokoDilihat] || {
-                      id: `store-${namaTokoDilihat.toLowerCase().replace(/\s+/g, '-')}`,
-                      name: namaTokoDilihat,
-                      tagline: 'Mitra Kuliner Terpercaya Pilihan MakanDulu',
-                      cuisineType: 'Kuliner Nusantara',
-                      rating: 4.8,
-                      reviewCount: '500+ ulasan',
-                      distance: '1.5 km',
-                      deliveryTime: '15-20 mnt',
-                      address: 'Jakarta Selatan',
-                      openingHours: '09:00 - 21:00 WIB',
-                      bannerUrl: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1200&q=80',
-                      logoUrl: 'https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=300&q=80',
-                      promoText: 'Diskon Spesial Langsung dari Mitra Toko.',
-                      description: 'Menyajikan aneka menu lezat khas nusantara dengan bahan pilihan bermutu.',
-                      verified: true
-                    }
-                  }
-                  menuList={daftarMenu}
-                  cart={keranjang}
-                  setCart={setKeranjang}
-                  isStoreOpen={namaTokoDilihat === 'Resto Bebek Juara' ? statusTokoBuka : true}
-                  onBackToCatalog={() => setNamaTokoDilihat(null)}
-                  onNavigateToCartCheckout={() => {
-                    setNamaTokoDilihat(null);
-                    setTabAktifPembeli('keranjang');
-                  }}
-                  showToast={tampilkanToast}
-                />
+                tokoYangDilihat ? (
+                  <ProfilToko
+                    storeProfile={tokoYangDilihat}
+                    menuList={daftarMenu}
+                    cart={keranjang}
+                    setCart={setKeranjang}
+                    isStoreOpen={namaTokoDilihat === 'Resto Bebek Juara' ? statusTokoBuka : true}
+                    onBackToCatalog={() => setNamaTokoDilihat(null)}
+                    onNavigateToCartCheckout={() => {
+                      setNamaTokoDilihat(null);
+                      setTabAktifPembeli('keranjang');
+                    }}
+                    showToast={tampilkanToast}
+                  />
+                ) : (
+                  <div className="mx-auto max-w-3xl p-8 text-center">
+                    <p className="font-semibold">Data toko belum tersedia.</p>
+                    <button className="mt-4 underline" onClick={() => setNamaTokoDilihat(null)}>
+                      Kembali ke katalog
+                    </button>
+                  </div>
+                )
               ) : (
                 <HalamanCheckout
                   menuList={daftarMenu}
@@ -996,13 +970,7 @@ useEffect(() => {
       <ModalPreferensi
         isOpen={modalPreferensiTerbuka}
         onClose={() => setModalPreferensiTerbuka(false)}
-        currentPreferences={
-          profilPengguna?.preferences || {
-            tastes: ['pedas', 'gurih'],
-            categories: ['ayam_bebek', 'nasi_bakar'],
-            dietary: ['aman_lambung'],
-          }
-        }
+        currentPreferences={profilPengguna?.preferences || PREFERENSI_KOSONG}
         onSavePreferences={async (preferensiDiperbarui) => {
           await simpanPreferensi(preferensiDiperbarui);
           setProfilPengguna((sebelumnya) =>
@@ -1025,11 +993,7 @@ useEffect(() => {
             phone: '081234567890',
             address: 'Indonesia',
             role: peranPengguna || 'Pembeli',
-            preferences: {
-              tastes: ['pedas', 'gurih'],
-              categories: ['ayam_bebek'],
-              dietary: ['aman_lambung'],
-            },
+            preferences: PREFERENSI_KOSONG,
           }
         }
         userRole={peranPengguna || 'Pembeli'}

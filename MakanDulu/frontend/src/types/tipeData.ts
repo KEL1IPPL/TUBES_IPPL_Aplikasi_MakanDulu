@@ -42,6 +42,8 @@ export interface Voucher {
   storeExclusive?: string;
   kuota?: number;
   isActive?: boolean;
+  validatedSubtotal?: number;
+  validatedDiscount?: number;
 }
 
 export interface StoreProfile {

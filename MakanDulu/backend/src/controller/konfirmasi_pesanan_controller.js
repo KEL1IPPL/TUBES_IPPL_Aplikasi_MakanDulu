@@ -18,7 +18,8 @@ const isMetodeCOD = (metode = '') => {
 };
 
 /**
- * Selesaikan pesanan dan cairkan pembayaran non-COD dalam satu transaksi.
+ * Selesaikan pesanan dan tambahkan pembayaran non-COD ke saldo internal penjual
+ * dalam satu transaksi.
  * Worker otomatis menggunakan fungsi yang sama agar jalur manual dan otomatis konsisten.
  */
 const selesaikanPesanan = async ({ idPesanan, idPembeli = null, otomatis = false }) => {
@@ -72,39 +73,25 @@ const selesaikanPesanan = async ({ idPesanan, idPembeli = null, otomatis = false
       throw buatError(409, 'Pembayaran belum berhasil diproses sehingga dana belum dapat diteruskan.');
     }
 
-    let statusPencairan = 'Tidak diperlukan (COD)';
-    let jumlahDicairkan = 0;
+    let statusSaldo = 'Tidak diperlukan (COD)';
+    let jumlahMasukSaldo = 0;
     if (!cod) {
       const jumlah = Number(pesanan.totalBayar);
       if (!Number.isFinite(jumlah) || jumlah < 0) {
         throw buatError(409, 'Jumlah pembayaran tidak valid untuk diproses.');
       }
 
-      const [pencairanRows] = await connection.execute(
-        `SELECT idPencairan
-         FROM PencairanPenjual
-         WHERE idPembayaran = ?
-         FOR UPDATE`,
-        [pesanan.idPembayaran]
+      const [saldoResult] = await connection.execute(
+        `UPDATE Penjual
+         SET saldo = saldo + ?
+         WHERE idPenjual = ?`,
+        [jumlah, pesanan.idPenjual]
       );
-
-      if (pencairanRows.length > 0) {
-        statusPencairan = 'Berhasil';
-      } else {
-        await connection.execute(
-          `INSERT INTO PencairanPenjual (idPembayaran, idPenjual, jumlah, tanggalPencairan)
-           VALUES (?, ?, ?, NOW())`,
-          [pesanan.idPembayaran, pesanan.idPenjual, jumlah]
-        );
-        await connection.execute(
-          `INSERT INTO SaldoPenjual (idPenjual, saldo)
-           VALUES (?, ?)
-           ON DUPLICATE KEY UPDATE saldo = saldo + VALUES(saldo)`,
-          [pesanan.idPenjual, jumlah]
-        );
-        statusPencairan = 'Berhasil';
+      if (jumlah > 0 && saldoResult.affectedRows !== 1) {
+        throw buatError(409, 'Saldo dompet penjual tidak dapat diperbarui.');
       }
-      jumlahDicairkan = jumlah;
+      statusSaldo = 'Berhasil';
+      jumlahMasukSaldo = jumlah;
     }
 
     const [updateResult] = await connection.execute(
@@ -122,8 +109,8 @@ const selesaikanPesanan = async ({ idPesanan, idPembeli = null, otomatis = false
       idPesanan: Number(pesanan.idPesanan),
       statusPesanan: STATUS_PESANAN_SELESAI,
       statusPembayaran: pesanan.statusPembayaran,
-      statusPencairan,
-      jumlahDicairkan,
+      statusSaldo,
+      jumlahMasukSaldo,
       idPembeli: Number(pesanan.idPembeli),
       idPenjual: Number(pesanan.idPenjual),
       namaToko: pesanan.namaToko || 'Mitra MakanDulu',

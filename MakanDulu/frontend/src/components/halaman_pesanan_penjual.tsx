@@ -3,6 +3,7 @@ import { UserProfile } from '../types';
 import {
   getPesananPenjual,
   konfirmasiPesananPenjual,
+  tolakPesananPenjual,
   perbaruiStatusPesananTracking,
   simulasiWaktuHabis,
   PenjualOrderItem,
@@ -107,6 +108,28 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
       showToast(
         'Gagal Konfirmasi Pesanan',
         err instanceof Error ? err.message : 'Terjadi kesalahan saat mengonfirmasi pesanan.',
+        true
+      );
+      await muatPesanan(false);
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleRejectOrder = async (ord: PenjualOrderItem) => {
+    if (!window.confirm(`Tolak pesanan #${ord.orderNumber}? Kuota voucher akan dipulihkan jika pesanan memakainya.`)) {
+      return;
+    }
+
+    setProcessingId(ord.idPesanan);
+    try {
+      const res = await tolakPesananPenjual(ord.idPesanan);
+      showToast('Pesanan Ditolak', res.message || `Pesanan #${ord.orderNumber} telah dibatalkan.`);
+      await muatPesanan(false);
+    } catch (err) {
+      showToast(
+        'Gagal Menolak Pesanan',
+        err instanceof Error ? err.message : 'Terjadi kesalahan saat menolak pesanan.',
         true
       );
       await muatPesanan(false);
@@ -237,7 +260,7 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
           info
         </span>
         <div className="text-xs text-[#5a4138] leading-relaxed">
-          <strong className="text-[#111c2d]">Catatan:</strong> Penjual tidak memiliki tombol tolak manual. Saat pesanan masuk, klik <strong>"Terima Pesanan"</strong> untuk mengubah status menjadi <strong>"Sedang Disiapkan"</strong> dan menghentikan timer otomatis. Jika waktu 10 menit habis tanpa konfirmasi, sistem membatalkan pesanan menjadi <strong>"Dibatalkan Otomatis"</strong> dan mengirim notifikasi ke pembeli serta penjual.
+          <strong className="text-[#111c2d]">Catatan:</strong> Terima pesanan untuk memulai proses atau tolak jika pesanan tidak dapat dipenuhi. Jika tidak ada tindakan selama 10 menit, sistem membatalkan pesanan secara otomatis.
         </div>
       </div>
 
@@ -396,6 +419,15 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
                         <span>
                           {processingId === ord.idPesanan ? 'Mengonfirmasi...' : 'Terima Pesanan'}
                         </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={processingId === ord.idPesanan}
+                        onClick={() => handleRejectOrder(ord)}
+                        className="w-full py-2.5 rounded-xl bg-[#ffdad6] hover:bg-[#ffb4ab] text-[#ba1a1a] text-xs font-bold transition-colors disabled:opacity-60"
+                      >
+                        {processingId === ord.idPesanan ? 'Memproses...' : 'Tolak Pesanan'}
                       </button>
 
                       <div className="flex items-center justify-between pt-1">

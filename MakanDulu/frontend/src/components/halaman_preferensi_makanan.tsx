@@ -22,13 +22,13 @@ const HalamanPreferensiMakanan: React.FC<HalamanPreferensiMakananProps> = ({
   isPostRegistration = false,
 }) => {
   const [selectedTastes, setSelectedTastes] = useState<string[]>(
-    currentPreferences?.tastes || ['pedas', 'gurih']
+    currentPreferences?.tastes ?? []
   );
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
-    currentPreferences?.categories || ['ayam_bebek', 'nasi_bakar']
+    currentPreferences?.categories ?? []
   );
   const [selectedDietary, setSelectedDietary] = useState<string[]>(
-    currentPreferences?.dietary || ['aman_lambung']
+    currentPreferences?.dietary ?? []
   );
   const [isSaving, setIsSaving] = useState(false);
 
@@ -81,6 +81,7 @@ const HalamanPreferensiMakanan: React.FC<HalamanPreferensiMakananProps> = ({
    * 7. preferensi_makanan_controller -> halaman_dashboard_pembeli: Tampilkan dashboard Pembeli
    */
   const handleSaveAndContinue = async () => {
+    if (isSaving) return;
     setIsSaving(true);
     const updated: UserPreferences = {
       tastes: selectedTastes,
@@ -91,14 +92,19 @@ const HalamanPreferensiMakanan: React.FC<HalamanPreferensiMakananProps> = ({
     try {
       // Panggil preferensi_makanan_controller untuk menyimpan ke entitas database PreferensiMakanan
       await apiClient.simpanPreferensiMakanan(updated);
-      showToast('Preferensi Selera Disimpan', 'Katalog kini menampilkan rekomendasi makanan sesuai selera Anda.');
-    } catch (err: any) {
-      console.warn('Gagal menyimpan preferensi makanan ke backend:', err?.message);
-      showToast('Info Preferensi', 'Preferensi tersimpan untuk sesi saat ini.');
+    } catch (error) {
+      console.error('Gagal menyimpan preferensi makanan ke backend:', error);
+      showToast(
+        'Preferensi Gagal Disimpan',
+        error instanceof Error ? error.message : 'Silakan coba lagi.',
+        true
+      );
+      return;
     } finally {
       setIsSaving(false);
     }
 
+    showToast('Preferensi Selera Disimpan', 'Katalog kini menampilkan rekomendasi makanan sesuai selera Anda.');
     if (onSavePreferences) onSavePreferences(updated);
     if (onComplete) onComplete(updated);
     if (onClose) onClose();
@@ -111,15 +117,35 @@ const HalamanPreferensiMakanan: React.FC<HalamanPreferensiMakananProps> = ({
    * 4. preferensi_makanan_controller -> halaman_dashboard_pembeli: Tampilkan halaman dashboard Pembeli
    */
   const handleSkip = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+
     try {
       await apiClient.lewatiPreferensiMakanan();
-    } catch (err) {
-      console.warn('Gagal kirim status lewati ke backend:', err);
+    } catch (error) {
+      console.error('Gagal mengosongkan preferensi makanan di backend:', error);
+      showToast(
+        'Preferensi Gagal Dikosongkan',
+        error instanceof Error ? error.message : 'Silakan coba lagi.',
+        true
+      );
+      return;
+    } finally {
+      setIsSaving(false);
     }
 
+    const emptyPreferences: UserPreferences = {
+      tastes: [],
+      categories: [],
+      dietary: [],
+    };
+    setSelectedTastes([]);
+    setSelectedCategories([]);
+    setSelectedDietary([]);
     showToast('Pemilihan Dilewati', 'Menampilkan rekomendasi kuliner terpopuler.');
+    if (onSavePreferences) onSavePreferences(emptyPreferences);
     if (onSkip) onSkip();
-    if (onComplete) onComplete();
+    if (onComplete) onComplete(emptyPreferences);
     if (onClose) onClose();
   };
 

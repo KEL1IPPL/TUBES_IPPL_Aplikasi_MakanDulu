@@ -1,58 +1,160 @@
-import React, { useState } from 'react';
-import { Voucher } from '../types';
-import { AVAILABLE_VOUCHERS } from '../data/dataMock';
-import FormulirVoucher from './formulir_voucher';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  getDetailVoucherPenjual,
+  getVoucherPenjual,
+  hapusVoucherPenjual,
+  perbaruiVoucherPenjual,
+  tambahVoucherPenjual,
+  VoucherKelola,
+  VoucherKelolaPayload,
+} from '../services/apiClient';
+import FormulirVoucherKelola from './formulir_voucher_kelola';
 import PopupKonfirmasiHapus from './pop_up_konfirmasi_hapus';
 
 interface HalamanKelolaVoucherProps {
   showToast: (title: string, message: string, isError?: boolean) => void;
 }
 
-const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }) => {
-  const [vouchers, setVouchers] = useState<Voucher[]>(AVAILABLE_VOUCHERS);
-  const [showFormModal, setShowFormModal] = useState(false);
-  const [editingVoucher, setEditingVoucher] = useState<Voucher | null>(null);
-  const [voucherToDelete, setVoucherToDelete] = useState<Voucher | null>(null);
+const formatTanggal = (tanggal: string) =>
+  new Date(tanggal).toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
-  const handleSaveVoucher = (saved: Voucher) => {
+const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }) => {
+  const [vouchers, setVouchers] = useState<VoucherKelola[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [showFormModal, setShowFormModal] = useState(false);
+  const [editingVoucher, setEditingVoucher] = useState<VoucherKelola | null>(null);
+  const [voucherToDelete, setVoucherToDelete] = useState<VoucherKelola | null>(null);
+  const [loadingEditId, setLoadingEditId] = useState<number | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const muatVoucher = useCallback(async () => {
+    const response = await getVoucherPenjual();
+    if (!Array.isArray(response.data)) {
+      throw new Error('Format daftar voucher dari server tidak valid.');
+    }
+    setVouchers(response.data);
+  }, []);
+
+  useEffect(() => {
+    let masihTerpasang = true;
+    getVoucherPenjual()
+      .then((response) => {
+        if (!Array.isArray(response.data)) {
+          throw new Error('Format daftar voucher dari server tidak valid.');
+        }
+        if (masihTerpasang) setVouchers(response.data);
+      })
+      .catch((error: unknown) => {
+        if (masihTerpasang) {
+          showToast(
+            'Gagal Memuat Voucher',
+            error instanceof Error ? error.message : 'Terjadi kesalahan saat memuat voucher.',
+            true
+          );
+        }
+      })
+      .finally(() => {
+        if (masihTerpasang) setIsLoading(false);
+      });
+
+    return () => {
+      masihTerpasang = false;
+    };
+  }, []);
+
+  const handleSaveVoucher = async (payload: VoucherKelolaPayload) => {
     if (editingVoucher) {
-      setVouchers((prev) => prev.map((v) => (v.id === saved.id ? saved : v)));
-      showToast('Voucher Diperbarui', `Voucher ${saved.code} berhasil diperbarui.`);
+      await perbaruiVoucherPenjual(editingVoucher.idVoucher, payload);
+      showToast('Voucher Diperbarui', 'Perubahan voucher berhasil disimpan.');
     } else {
-      setVouchers((prev) => [saved, ...prev]);
-      showToast('Voucher Dibuat!', `Voucher ${saved.code} siap digunakan pembeli.`);
+      await tambahVoucherPenjual(payload);
+      showToast('Voucher Ditambahkan', 'Voucher berhasil ditambahkan dan dapat digunakan pembeli.');
     }
     setShowFormModal(false);
     setEditingVoucher(null);
-  };
-
-  const handleToggleActive = (id: string) => {
-    setVouchers((prev) =>
-      prev.map((v) => {
-        if (v.id === id) {
-          const newState = v.isActive === false ? true : false;
-          showToast(
-            newState ? 'Voucher Diaktifkan' : 'Voucher Dinonaktifkan',
-            `Kode ${v.code} kini ${newState ? 'bisa' : 'tidak bisa'} digunakan.`
-          );
-          return { ...v, isActive: newState };
-        }
-        return v;
-      })
-    );
-  };
-
-  const handleConfirmDelete = () => {
-    if (voucherToDelete) {
-      setVouchers((prev) => prev.filter((v) => v.id !== voucherToDelete.id));
-      showToast('Voucher Dihapus', `Kode ${voucherToDelete.code} telah dihapus.`);
-      setVoucherToDelete(null);
+    try {
+      await muatVoucher();
+    } catch (error) {
+      showToast(
+        'Daftar Belum Diperbarui',
+        error instanceof Error ? error.message : 'Voucher tersimpan, tetapi daftar gagal dimuat ulang.',
+        true
+      );
     }
   };
 
+  const handleEditVoucher = async (idVoucher: number) => {
+    setLoadingEditId(idVoucher);
+    try {
+      const response = await getDetailVoucherPenjual(idVoucher);
+      if (Array.isArray(response.data)) {
+        throw new Error('Format detail voucher dari server tidak valid.');
+      }
+      setEditingVoucher(response.data);
+      setShowFormModal(true);
+    } catch (error) {
+      showToast(
+        'Gagal Memuat Voucher',
+        error instanceof Error ? error.message : 'Tidak dapat memuat detail voucher.',
+        true
+      );
+    } finally {
+      setLoadingEditId(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!voucherToDelete || isDeleting) return;
+    setIsDeleting(true);
+    let berhasilDihapus = false;
+    try {
+      await hapusVoucherPenjual(voucherToDelete.idVoucher);
+      berhasilDihapus = true;
+      setVouchers((sebelumnya) =>
+        sebelumnya.map((voucher) =>
+          voucher.idVoucher === voucherToDelete.idVoucher
+            ? { ...voucher, statusAktif: false, statusVoucher: 'Nonaktif' }
+            : voucher
+        )
+      );
+      showToast('Voucher Dihapus', 'Voucher berhasil dihapus dan tidak dapat digunakan pembeli.');
+      setVoucherToDelete(null);
+    } catch (error) {
+      showToast(
+        'Gagal Menghapus Voucher',
+        error instanceof Error ? error.message : 'Terjadi kesalahan saat menghapus voucher.',
+        true
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+    if (!berhasilDihapus) return;
+    try {
+      await muatVoucher();
+    } catch (error) {
+      showToast(
+        'Daftar Belum Diperbarui',
+        error instanceof Error ? error.message : 'Voucher terhapus, tetapi daftar gagal dimuat ulang.',
+        true
+      );
+    }
+  };
+
+  const jumlahAktif = vouchers.filter((voucher) => voucher.statusVoucher === 'Aktif').length;
+  const jumlahNonaktif = vouchers.length - jumlahAktif;
+  const sisaKuota = vouchers.reduce(
+    (total, voucher) => total + (voucher.statusAktif ? Number(voucher.kuota) : 0),
+    0
+  );
+
   return (
     <div className="w-full space-y-6">
-      {/* Top Header */}
       <div className="bg-white rounded-3xl p-6 border border-[#dee8ff] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
@@ -60,7 +162,7 @@ const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }
             <h1 className="text-xl font-black text-[#111c2d]">Kelola Voucher & Promo Resto</h1>
           </div>
           <p className="text-xs text-[#5a4138]">
-            Buat kupon promosi untuk meningkatkan omzet dan menarik lebih banyak pesanan pelanggan
+            Buat dan kelola voucher yang dapat digunakan pembeli di toko Anda.
           </p>
         </div>
 
@@ -73,137 +175,135 @@ const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }
           className="px-5 py-3 rounded-2xl bg-[#825100] hover:bg-[#a36700] text-white text-xs font-bold shadow-md transition-all flex items-center gap-2 shrink-0 active:scale-95"
         >
           <span className="material-symbols-outlined text-base">add_circle</span>
-          <span>+ Buat Voucher Baru</span>
+          <span>Tambah Voucher</span>
         </button>
       </div>
 
-      {/* Stats Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl p-4 border border-[#dee8ff] shadow-2xs">
-          <span className="text-[11px] text-[#5a4138] block font-semibold">Total Voucher Aktif</span>
-          <span className="text-xl font-black text-[#006c49]">
-            {vouchers.filter((v) => v.isActive !== false).length} Kupon
-          </span>
+          <span className="text-[11px] text-[#5a4138] block font-semibold">Voucher Aktif</span>
+          <span className="text-xl font-black text-[#006c49]">{jumlahAktif}</span>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-[#dee8ff] shadow-2xs">
-          <span className="text-[11px] text-[#5a4138] block font-semibold">Rata-rata Nilai Diskon</span>
-          <span className="text-xl font-black text-[#825100]">25% Hemat</span>
+          <span className="text-[11px] text-[#5a4138] block font-semibold">Habis / Kedaluwarsa / Nonaktif</span>
+          <span className="text-xl font-black text-[#825100]">{jumlahNonaktif}</span>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-[#dee8ff] shadow-2xs">
-          <span className="text-[11px] text-[#5a4138] block font-semibold">Voucher Paling Diminati</span>
-          <span className="text-xl font-black text-[#a33900]">MAKANHEMAT35</span>
+          <span className="text-[11px] text-[#5a4138] block font-semibold">Total Sisa Kuota Aktif</span>
+          <span className="text-xl font-black text-[#a33900]">{sisaKuota}</span>
         </div>
       </div>
 
-      {/* Voucher Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {vouchers.map((v) => {
-          const isActive = v.isActive !== false;
-          return (
-            <div
-              key={v.id}
-              className={`rounded-3xl bg-white border p-5 flex flex-col justify-between transition-all duration-200 shadow-sm hover:shadow-md ${
-                isActive ? 'border-[#dee8ff]' : 'border-[#cfdaf2] bg-gray-50 opacity-75'
-              }`}
-            >
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="px-3 py-1 rounded-full bg-[#ffdbce] text-[#a33900] font-mono font-black text-xs tracking-wider">
-                    {v.code}
-                  </span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    isActive ? 'bg-[#6ffbbe]/30 text-[#004d33]' : 'bg-gray-200 text-gray-600'
-                  }`}>
-                    {isActive ? 'Aktif' : 'Nonaktif'}
-                  </span>
+      {isLoading ? (
+        <div className="rounded-3xl border border-[#dee8ff] bg-white p-10 text-center text-sm text-[#5a4138]">
+          Memuat voucher toko...
+        </div>
+      ) : vouchers.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-[#cfdaf2] bg-white p-10 text-center">
+          <span className="material-symbols-outlined text-4xl text-[#825100]">confirmation_number</span>
+          <h2 className="mt-2 text-base font-bold text-[#111c2d]">Belum ada voucher</h2>
+          <p className="mt-1 text-xs text-[#5a4138]">Tambahkan voucher pertama untuk toko Anda.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {vouchers.map((voucher) => {
+            const aktif = voucher.statusVoucher === 'Aktif';
+            const nominal =
+              voucher.jenisDiskon === 'Persentase'
+                ? `${Number(voucher.nilaiDiskon)}%`
+                : `Rp ${Number(voucher.nilaiDiskon).toLocaleString('id-ID')}`;
+            return (
+              <article
+                key={voucher.idVoucher}
+                className={`rounded-3xl bg-white border p-5 flex flex-col justify-between shadow-sm ${
+                  aktif ? 'border-[#dee8ff]' : 'border-[#cfdaf2] bg-gray-50'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-3 gap-2">
+                    <span className="px-3 py-1 rounded-full bg-[#ffdbce] text-[#a33900] font-mono font-black text-xs tracking-wider">
+                      {voucher.kodeVoucher}
+                    </span>
+                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                      aktif ? 'bg-[#6ffbbe]/30 text-[#004d33]' : 'bg-gray-200 text-gray-600'
+                    }`}>
+                      {voucher.statusVoucher}
+                    </span>
+                  </div>
+                  <div className="space-y-2 rounded-xl border border-[#dee8ff]/60 bg-[#f9f9ff] p-3 text-xs text-[#5a4138]">
+                    <div className="flex justify-between gap-2">
+                      <span>Jenis diskon</span>
+                      <span className="font-bold text-[#111c2d]">
+                        {voucher.jenisDiskon === 'Persentase' ? 'Persentase' : 'Nominal'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span>Nilai diskon</span>
+                      <span className="font-bold text-[#825100]">{nominal}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span>Sisa kuota</span>
+                      <span className="font-bold text-[#111c2d]">{voucher.kuota}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span>Berakhir</span>
+                      <span className="text-right font-medium text-[#111c2d]">
+                        {formatTanggal(voucher.tanggalBerakhir)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
-                <h3 className="text-sm font-extrabold text-[#111c2d] line-clamp-1">{v.title}</h3>
-                <p className="text-[11px] text-[#5a4138] line-clamp-2 mt-1 leading-relaxed">
-                  {v.description}
-                </p>
-
-                <div className="mt-3.5 space-y-1 text-[11px] text-[#5a4138] bg-[#f9f9ff] p-2.5 rounded-xl border border-[#dee8ff]/60">
-                  <div className="flex justify-between">
-                    <span>Min. Belanja:</span>
-                    <span className="font-bold text-[#111c2d]">Rp {v.minSpend.toLocaleString('id-ID')}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Berlaku:</span>
-                    <span className="font-medium text-[#111c2d]">{v.expiryDate}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Tipe Potongan:</span>
-                    <span className="font-bold text-[#825100] capitalize">{v.discountType}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="mt-4 pt-3 border-t border-[#f0f3ff] flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => handleToggleActive(v.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
-                    isActive
-                      ? 'bg-white border-[#dee8ff] text-[#5a4138] hover:bg-[#f0f3ff]'
-                      : 'bg-[#006c49] text-white border-[#006c49]'
-                  }`}
-                >
-                  {isActive ? 'Nonaktifkan' : 'Aktifkan'}
-                </button>
-
-                <div className="flex items-center gap-1">
+                <div className="mt-4 flex items-center justify-end gap-2 border-t border-[#f0f3ff] pt-3">
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditingVoucher(v);
-                      setShowFormModal(true);
-                    }}
-                    className="p-1.5 rounded-xl text-[#5a4138] hover:text-[#825100] hover:bg-[#ffddb8]/30 transition-colors"
-                    title="Edit voucher"
+                    onClick={() => void handleEditVoucher(voucher.idVoucher)}
+                    disabled={loadingEditId !== null}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#dee8ff] px-3 py-2 text-xs font-bold text-[#5a4138] hover:bg-[#f0f3ff] disabled:opacity-50"
                   >
-                    <span className="material-symbols-outlined text-lg">edit</span>
+                    <span className="material-symbols-outlined text-base">edit</span>
+                    {loadingEditId === voucher.idVoucher ? 'Memuat...' : 'Edit'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setVoucherToDelete(v)}
-                    className="p-1.5 rounded-xl text-[#5a4138] hover:text-[#ba1a1a] hover:bg-[#ffdad6] transition-colors"
-                    title="Hapus voucher"
+                    onClick={() => setVoucherToDelete(voucher)}
+                    disabled={!voucher.statusAktif || isDeleting}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#ffb4ab] px-3 py-2 text-xs font-bold text-[#ba1a1a] hover:bg-[#ffdad6] disabled:opacity-50"
                   >
-                    <span className="material-symbols-outlined text-lg">delete</span>
+                    <span className="material-symbols-outlined text-base">delete</span>
+                    Hapus
                   </button>
                 </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
-      {/* Modal Formulir Voucher */}
       {showFormModal && (
         <div className="fixed inset-0 z-50 bg-[#111c2d]/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="relative bg-white w-full max-w-lg rounded-3xl p-6 shadow-2xl border border-[#dee8ff]">
-            <FormulirVoucher
+            <FormulirVoucherKelola
               initialVoucher={editingVoucher}
               onSave={handleSaveVoucher}
               onCancel={() => {
                 setShowFormModal(false);
                 setEditingVoucher(null);
               }}
-              showToast={showToast}
             />
           </div>
         </div>
       )}
 
-      {/* Popup Konfirmasi Hapus */}
       <PopupKonfirmasiHapus
         isOpen={Boolean(voucherToDelete)}
-        title={voucherToDelete?.code || ''}
+        title={voucherToDelete?.kodeVoucher || ''}
         itemType="voucher"
-        onConfirm={handleConfirmDelete}
-        onCancel={() => setVoucherToDelete(null)}
+        isLoading={isDeleting}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => {
+          if (!isDeleting) setVoucherToDelete(null);
+        }}
       />
     </div>
   );

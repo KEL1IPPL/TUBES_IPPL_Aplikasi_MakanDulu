@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { CartItem, DeliveryAddress, Voucher } from '../types';
-import { AVAILABLE_VOUCHERS } from '../data/dataMock';
 import FormulirVoucher from './formulir_voucher';
 
 interface HalamanKonfirmasiPesananProps {
@@ -24,7 +23,7 @@ const HalamanKonfirmasiPesanan: React.FC<HalamanKonfirmasiPesananProps> = ({
   onBackToCart,
   showToast
 }) => {
-  const [voucherList, setVoucherList] = useState<Voucher[]>(AVAILABLE_VOUCHERS);
+  const [voucherList, setVoucherList] = useState<Voucher[]>([]);
   const [voucherInputCode, setVoucherInputCode] = useState('');
   const [showVoucherForm, setShowVoucherForm] = useState(false);
   const [editingVoucher, setEditingVoucher] = useState<Voucher | null>(null);

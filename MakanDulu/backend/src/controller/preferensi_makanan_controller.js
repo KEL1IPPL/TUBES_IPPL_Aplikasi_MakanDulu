@@ -5,23 +5,11 @@ const isStringArray = (value) =>
   value.length <= 50 &&
   value.every((item) => typeof item === 'string' && item.trim().length > 0);
 
-/**
- * =============================================================================
- * SEQUENCE DIAGRAM PREFERENSI MAKANAN (MAIN FLOW):
- * 1. Pembeli -> halaman_preferensi_makanan: membuka halaman preferensi makanan
- * 2. Pembeli -> halaman_preferensi_makanan: memilih preferensi makanan
- * 3. Pembeli -> halaman_preferensi_makanan: klik simpan dan lanjut
- * 4. halaman_preferensi_makanan -> preferensi_makanan_controller: simpan preferensi makanan
- * 5. preferensi_makanan_controller -> PreferensiMakanan: simpat data
- * 6. PreferensiMakanan -> preferensi_makanan_controller: data disimpan
- * 7. preferensi_makanan_controller -> halaman_dashboard_pembeli: Tampilkan dashboard Pembeli
- * =============================================================================
- */
 const simpanPreferensiMakanan = async (req, res) => {
-  const idPembeli = req.user?.id || req.body.idPembeli;
-  const userRole = req.user?.role || req.body.role || 'Pembeli';
+  const idPembeli = req.user?.id;
+  const userRole = req.user?.role;
 
-  if (userRole !== 'Pembeli') {
+  if (!idPembeli || userRole !== 'Pembeli') {
     return res.status(403).json({
       success: false,
       message: 'Hanya Pembeli yang dapat menyimpan preferensi makanan.',
@@ -29,13 +17,22 @@ const simpanPreferensiMakanan = async (req, res) => {
   }
 
   // Dukung format bahasa Inggris maupun bahasa Indonesia
-  const rawTastes = req.body?.tastes || req.body?.rasaFavorit || [];
-  const rawCategories = req.body?.categories || req.body?.kategoriFavorit || [];
-  const rawDietary = req.body?.dietary || req.body?.polaMakan || [];
+  const body = req.body || {};
+  const toArray = (value) => Array.isArray(value) ? value : [value];
+  const tastes = toArray(body.tastes ?? body.rasaFavorit ?? []);
+  const categories = toArray(body.categories ?? body.kategoriFavorit ?? []);
+  const dietary = toArray(body.dietary ?? body.polaMakan ?? []);
 
-  const tastes = Array.isArray(rawTastes) ? rawTastes : [rawTastes];
-  const categories = Array.isArray(rawCategories) ? rawCategories : [rawCategories];
-  const dietary = Array.isArray(rawDietary) ? rawDietary : [rawDietary];
+  if (![tastes, categories, dietary].every(isStringArray)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Preferensi harus berupa daftar teks dengan maksimal 50 pilihan per kategori.',
+    });
+  }
+
+  const normalizedTastes = tastes.map((item) => item.trim());
+  const normalizedCategories = categories.map((item) => item.trim());
+  const normalizedDietary = dietary.map((item) => item.trim());
 
   try {
     // 5. simpan data -> Entity PreferensiMakanan
@@ -50,9 +47,9 @@ const simpanPreferensiMakanan = async (req, res) => {
         waktuDiubah = CURRENT_TIMESTAMP`,
       [
         idPembeli,
-        JSON.stringify(tastes),
-        JSON.stringify(categories),
-        JSON.stringify(dietary),
+        JSON.stringify(normalizedTastes),
+        JSON.stringify(normalizedCategories),
+        JSON.stringify(normalizedDietary),
       ]
     );
 
@@ -71,9 +68,9 @@ const simpanPreferensiMakanan = async (req, res) => {
       data: {
         idPreferensi: preference.idPreferensi,
         idPembeli: preference.idPembeli,
-        tastes,
-        categories,
-        dietary,
+        tastes: normalizedTastes,
+        categories: normalizedCategories,
+        dietary: normalizedDietary,
         updatedAt: preference.waktuDiubah,
       },
     });
@@ -86,17 +83,22 @@ const simpanPreferensiMakanan = async (req, res) => {
   }
 };
 
-/**
- * =============================================================================
- * SEQUENCE DIAGRAM PREFERENSI MAKANAN (ALTERNATIVE FLOW):
- * 1. Pembeli -> halaman_preferensi_makanan: membuka halaman preferensi makanan
- * 2. Pembeli -> halaman_preferensi_makanan: klik tombol "Lewati"
- * 3. halaman_preferensi_makanan -> preferensi_makanan_controller: lewati pemilihan preferensi makanan
- * 4. preferensi_makanan_controller -> halaman_dashboard_pembeli: Tampilkan halaman dashboard Pembeli
- * =============================================================================
- */
+
 const lewatiPreferensiMakanan = async (req, res) => {
+  const idPembeli = req.user?.id;
+  if (!idPembeli || req.user?.role !== 'Pembeli') {
+    return res.status(403).json({
+      success: false,
+      message: 'Hanya Pembeli yang dapat melewati pemilihan preferensi.',
+    });
+  }
+
   try {
+    await db.execute(
+      'DELETE FROM PreferensiMakanan WHERE idPembeli = ?',
+      [idPembeli]
+    );
+
     return res.status(200).json({
       success: true,
       message: 'Pemilihan preferensi makanan dilewati.',

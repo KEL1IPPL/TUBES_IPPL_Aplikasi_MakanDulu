@@ -5,6 +5,7 @@ const router = express.Router();
 const {
   konfirmasi_pesanan,
   getPesananPenjual,
+  tolakPesananPenjual,
   tandaiPesananDiantar,
   selesaikanPesananPembeli,
   simulasiWaktuHabis,
@@ -38,6 +39,7 @@ router.get('/pembeli/aktif', autentikasiOpsional, getPesananAktifPembeli);
 // Main Flow: konfirmasi_pesanan(idPesanan) -> status "Sedang Disiapkan" + stop_timer + notifikasi
 router.post('/:idPesanan/konfirmasi', autentikasiOpsional, konfirmasi_pesanan);
 router.patch('/:idPesanan/konfirmasi', autentikasiOpsional, konfirmasi_pesanan);
+router.post('/:idPesanan/tolak', autentikasiJWT, tolakPesananPenjual);
 
 // Makanan siap diantar kurir -> status "Pesanan Diantar"
 router.post('/:idPesanan/siap-diantar', autentikasiOpsional, tandaiPesananDiantar);

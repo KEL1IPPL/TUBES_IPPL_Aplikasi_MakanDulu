@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { UserPreferences } from '../types';
 
 interface PreferenceModalProps {
@@ -16,10 +16,22 @@ export const PreferenceModal: React.FC<PreferenceModalProps> = ({
   onSavePreferences,
   showToast
 }) => {
-  const [tastes, setTastes] = useState<string[]>(currentPreferences.tastes || ['pedas', 'gurih']);
-  const [categories, setCategories] = useState<string[]>(currentPreferences.categories || ['ayam_bebek', 'nasi_bakar']);
-  const [dietary, setDietary] = useState<string[]>(currentPreferences.dietary || ['aman_lambung']);
+  const [tastes, setTastes] = useState<string[]>(currentPreferences.tastes ?? []);
+  const [categories, setCategories] = useState<string[]>(currentPreferences.categories ?? []);
+  const [dietary, setDietary] = useState<string[]>(currentPreferences.dietary ?? []);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setTastes(currentPreferences.tastes ?? []);
+    setCategories(currentPreferences.categories ?? []);
+    setDietary(currentPreferences.dietary ?? []);
+  }, [
+    isOpen,
+    currentPreferences.tastes,
+    currentPreferences.categories,
+    currentPreferences.dietary,
+  ]);
 
   if (!isOpen) return null;
 

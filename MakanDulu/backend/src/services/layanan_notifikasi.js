@@ -121,20 +121,15 @@ const kirimNotifikasiPembatalanOtomatis = async ({
   idPembeli,
   namaToko = 'Resto Mitra',
   namaPembeli = 'Pembeli',
-  isNonCodPaid = false,
 }) => {
   const orderNumber = formatOrderNumber(idPesanan);
-
-  const catatanRefund = isNonCodPaid
-    ? ' Dana pembayaran Anda akan dikembalikan secara otomatis.'
-    : '';
 
   const notifPembeli = await simpanNotifikasi({
     penerimaRole: 'Pembeli',
     idPenerima: idPembeli,
     idPesanan,
     judul: `Pesanan #${orderNumber} Dibatalkan Otomatis`,
-    pesan: `Pesanan Anda ke ${namaToko} dibatalkan secara otomatis karena batas waktu konfirmasi penjual (10 menit) telah habis.${catatanRefund}`,
+    pesan: `Pesanan Anda ke ${namaToko} dibatalkan secara otomatis karena batas waktu konfirmasi penjual (10 menit) telah habis.`,
     tipe: 'auto_cancel',
   });
 
@@ -147,6 +142,33 @@ const kirimNotifikasiPembatalanOtomatis = async ({
     tipe: 'auto_cancel',
   });
 
+  return { notifPembeli, notifPenjual };
+};
+
+const kirimNotifikasiPesananDitolak = async ({
+  idPesanan,
+  idPenjual,
+  idPembeli,
+  namaToko = 'Resto Mitra',
+  namaPembeli = 'Pembeli',
+}) => {
+  const orderNumber = formatOrderNumber(idPesanan);
+  const notifPembeli = await simpanNotifikasi({
+    penerimaRole: 'Pembeli',
+    idPenerima: idPembeli,
+    idPesanan,
+    judul: `Pesanan #${orderNumber} Dibatalkan`,
+    pesan: `Pesanan Anda dari ${namaToko} dibatalkan oleh penjual.`,
+    tipe: 'pesanan_dibatalkan',
+  });
+  const notifPenjual = await simpanNotifikasi({
+    penerimaRole: 'Penjual',
+    idPenerima: idPenjual,
+    idPesanan,
+    judul: `Pesanan #${orderNumber} Ditolak`,
+    pesan: `Pesanan atas nama ${namaPembeli} telah dibatalkan dari antrean toko Anda.`,
+    tipe: 'pesanan_dibatalkan',
+  });
   return { notifPembeli, notifPenjual };
 };
 
@@ -258,6 +280,7 @@ module.exports = {
   kirimNotifikasiBuktiPengantaran,
   kirimNotifikasiPesananSelesai,
   kirimNotifikasiPembatalanOtomatis,
+  kirimNotifikasiPesananDitolak,
   ambilNotifikasi,
   tandaiNotifikasiDibaca,
 };

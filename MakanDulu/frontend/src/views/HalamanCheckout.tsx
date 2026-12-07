@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MenuItem, CartItem, DeliveryAddress, PaymentMethod, EWalletProvider, BankProvider, UserPreferences, StoreProfile, OrderSuccessMeta } from '../types';
-import { STORE_PROFILES } from '../data/dataMock';
 import HalamanDetailMenu from '../components/halaman_detail_menu';
 import HalamanHasilPencarian from '../components/halaman_hasil_pencarian';
 import apiClient, { SearchKatalogResponse } from '../services/apiClient';
@@ -494,7 +493,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
         ? menuSesuaiPreferensi
         : menuList.filter((x) => x.rating >= 4.8).slice(0, 4));
 
-  const daftarTokoAktif = storeList && storeList.length > 0 ? storeList : Object.values(STORE_PROFILES);
+  const daftarTokoAktif = storeList || [];
 
   // Menu tersaring pencarian & tombol filter
   const menuTersaring = menuList.filter((item) => {
