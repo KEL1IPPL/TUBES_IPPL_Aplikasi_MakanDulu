@@ -1,6 +1,7 @@
 'use strict';
 
 const db = require('../config/db');
+const MAX_FOTO_ULASAN_LENGTH = 60 * 1024;
 
 /**
  * Controller: Ulasan & Rating (BCE: Control Object ulasan_controller)
@@ -24,6 +25,35 @@ const validasiRating = (rating) => {
     return { valid: false, message: 'Pilih jumlah bintang terlebih dahulu' };
   }
   return { valid: true, rating: ratingNum };
+};
+
+const validasiFotoUlasan = (fotoUlasan) => {
+  if (fotoUlasan === undefined || fotoUlasan === null || fotoUlasan === '') {
+    return { valid: true, fotoUlasan: null };
+  }
+  if (typeof fotoUlasan !== 'string') {
+    return { valid: false };
+  }
+
+  const dataUrl = fotoUlasan.trim();
+  if (!dataUrl) {
+    return { valid: true, fotoUlasan: null };
+  }
+  const match = /^data:image\/webp;base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+  if (!match || dataUrl.length > MAX_FOTO_ULASAN_LENGTH) {
+    return { valid: false };
+  }
+
+  const image = Buffer.from(match[1], 'base64');
+  if (
+    image.length < 12 ||
+    image.toString('ascii', 0, 4) !== 'RIFF' ||
+    image.toString('ascii', 8, 12) !== 'WEBP'
+  ) {
+    return { valid: false };
+  }
+
+  return { valid: true, fotoUlasan: dataUrl };
 };
 
 const formatKomentarDenganTag = (komentar, tags) => {
@@ -54,10 +84,14 @@ const kirimUlasan = async (req, res) => {
   if (komentar && komentar.length > 2000) {
     return res.status(400).json({ success: false, message: 'Ulasan maksimal 2000 karakter.' });
   }
-  const fotoUlasan =
-    typeof req.body?.fotoUlasan === 'string' && req.body.fotoUlasan.trim()
-      ? req.body.fotoUlasan.trim()
-      : null;
+  const fotoValidation = validasiFotoUlasan(req.body?.fotoUlasan);
+  if (!fotoValidation.valid) {
+    return res.status(400).json({
+      success: false,
+      message: 'Foto ulasan harus berupa gambar WebP dan maksimal 60 KB.',
+    });
+  }
+  const fotoUlasan = fotoValidation.fotoUlasan;
 
   let connection;
   try {

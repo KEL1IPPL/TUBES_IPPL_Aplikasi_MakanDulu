@@ -1,5 +1,53 @@
 import React, { useState } from 'react';
 
+const MAX_FOTO_ULASAN_SIZE = 60 * 1024;
+const MAX_FOTO_UPLOAD_SIZE = 10 * 1024 * 1024;
+
+const convertToWebpDataUrl = async (file: File): Promise<string> => {
+  const imageUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('Foto tidak dapat dibaca. Pilih file gambar lain.'));
+      image.src = imageUrl;
+    });
+
+    const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) {
+      throw new Error('Browser tidak dapat memproses foto.');
+    }
+
+    let quality = 0.82;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/webp', quality);
+      if (!dataUrl.startsWith('data:image/webp;base64,')) {
+        throw new Error('Browser tidak mendukung konversi foto ke WebP.');
+      }
+      if (dataUrl.length <= MAX_FOTO_ULASAN_SIZE) {
+        return dataUrl;
+      }
+
+      if (quality > 0.42) {
+        quality = Math.max(0.42, quality - 0.1);
+      } else {
+        canvas.width = Math.max(1, Math.round(canvas.width * 0.8));
+        canvas.height = Math.max(1, Math.round(canvas.height * 0.8));
+        quality = 0.82;
+      }
+    }
+
+    throw new Error('Ukuran foto masih terlalu besar setelah dikompres.');
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+};
+
 export interface FormUlasanProps {
   orderNumber: string;
   restaurantName: string;
@@ -20,8 +68,8 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
   const [rating, setRating] = useState(0);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [comment, setComment] = useState('');
-  const [fotoUrl, setFotoUrl] = useState<string>('');
-  const [modeInputFoto, setModeInputFoto] = useState<'upload' | 'url'>('upload');
+  const [fotoDataUrl, setFotoDataUrl] = useState<string>('');
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [isReviewSubmitted, setIsReviewSubmitted] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -34,26 +82,41 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
     'Pelayanan Cepat'
   ];
 
-  const contohFotoMakanan = [
-    { label: 'Ayam Geprek', url: 'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?auto=format&fit=crop&w=600&q=80' },
-    { label: 'Nasi Goreng', url: 'https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=600&q=80' },
-    { label: 'Sate Ayam', url: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=600&q=80' },
-  ];
-
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     );
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFotoUrl(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    setErrorMessage(null);
+    setFotoDataUrl('');
+    if (!file.type.startsWith('image/')) {
+      setErrorMessage('Pilih file gambar untuk foto ulasan.');
+      input.value = '';
+      return;
+    }
+    if (file.size > MAX_FOTO_UPLOAD_SIZE) {
+      setErrorMessage('Ukuran foto maksimal 10 MB sebelum dikompres.');
+      input.value = '';
+      return;
+    }
+
+    input.value = '';
+    setIsProcessingPhoto(true);
+    try {
+      setFotoDataUrl(await convertToWebpDataUrl(file));
+    } catch (error) {
+      setFotoDataUrl('');
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal memproses foto. Silakan coba file lain.'
+      );
+    } finally {
+      setIsProcessingPhoto(false);
     }
   };
 
@@ -61,7 +124,7 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
     e.preventDefault();
     setErrorMessage(null);
     try {
-      await onSubmitReview(rating, selectedTags, comment.trim(), fotoUrl.trim() || undefined);
+      await onSubmitReview(rating, selectedTags, comment.trim(), fotoDataUrl || undefined);
       setIsReviewSubmitted(true);
     } catch (error) {
       setErrorMessage(
@@ -205,71 +268,37 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
 
       {/* Food Photo Input (Foto Makanan) */}
       <div>
-        <div className="flex items-center justify-between mb-1.5">
-          <label className="text-xs font-bold text-[#111c2d] uppercase tracking-wider">
-            Lampirkan Foto Makanan (Opsional)
-          </label>
-          <div className="flex items-center gap-1 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setModeInputFoto('upload')}
-              className={`px-2 py-0.5 rounded ${modeInputFoto === 'upload' ? 'bg-[#ffdbce] text-[#a33900] font-bold' : 'text-[#5a4138]'}`}
-            >
-              Upload File
-            </button>
-            <span className="text-gray-300">|</span>
-          </div>
-        </div>
-
-        {modeInputFoto === 'upload' ? (
-          <div className="flex items-center gap-3">
-            <label className="flex-1 cursor-pointer flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-[#dee8ff] hover:border-[#a33900] bg-[#f9f9ff] transition-colors text-xs font-bold text-[#5a4138]">
-              <span className="material-symbols-outlined text-lg text-[#a33900]">add_a_photo</span>
-              <span>Pilih Foto dari Galeri / Kamera</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-            </label>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            <input
-              type="url"
-              value={fotoUrl}
-              onChange={(e) => setFotoUrl(e.target.value)}
-              placeholder="https://example.com/foto-makanan.jpg"
-              className="w-full px-3.5 py-2 bg-[#f9f9ff] text-xs rounded-xl border border-[#dee8ff] focus:outline-none focus:ring-2 focus:ring-[#a33900]"
-            />
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[10px] text-[#5a4138]">Pilih cepat:</span>
-              {contohFotoMakanan.map((c) => (
-                <button
-                  key={c.label}
-                  type="button"
-                  onClick={() => setFotoUrl(c.url)}
-                  className="px-2 py-0.5 rounded-lg text-[10px] bg-[#f0f3ff] hover:bg-[#dee8ff] text-[#111c2d]"
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        <label className="block text-xs font-bold text-[#111c2d] mb-1.5 uppercase tracking-wider">
+          Lampirkan Foto Makanan (Opsional)
+        </label>
+        <label className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-[#dee8ff] hover:border-[#a33900] bg-[#f9f9ff] transition-colors text-xs font-bold text-[#5a4138] ${
+          isSubmitting || isProcessingPhoto ? 'cursor-wait opacity-60' : 'cursor-pointer'
+        }`}>
+          <span className="material-symbols-outlined text-lg text-[#a33900]">add_a_photo</span>
+          <span>{isProcessingPhoto ? 'Memproses foto...' : 'Pilih Foto dari Galeri / Kamera'}</span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleFileChange}
+            disabled={isSubmitting || isProcessingPhoto}
+            className="hidden"
+          />
+        </label>
+        <p className="text-[10px] text-[#5a4138] mt-1">
+          Foto disimpan sebagai gambar WebP, maksimal 10 MB sebelum dikompres.
+        </p>
 
         {/* Thumbnail Preview Foto */}
-        {fotoUrl && (
+        {fotoDataUrl && (
           <div className="mt-3 relative inline-block">
             <img
-              src={fotoUrl}
+              src={fotoDataUrl}
               alt="Preview Ulasan Makanan"
               className="w-20 h-20 rounded-xl object-cover border border-[#dee8ff] shadow-xs"
             />
             <button
               type="button"
-              onClick={() => setFotoUrl('')}
+              onClick={() => setFotoDataUrl('')}
               className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#ba1a1a] text-white flex items-center justify-center text-xs shadow"
               title="Hapus Foto"
             >
@@ -285,7 +314,7 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isProcessingPhoto}
             className="px-4 py-2.5 rounded-xl border border-[#dee8ff] text-xs font-bold text-[#5a4138] hover:bg-[#f0f3ff] disabled:opacity-50"
           >
             Nanti Saja
