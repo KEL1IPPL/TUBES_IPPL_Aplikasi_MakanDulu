@@ -512,7 +512,7 @@ async function prosesReferensiMidtrans(req, res, webhook) {
   try {
     // Beberapa respons DANA memakai transaction_id di kedua kolom.
     const statusTerverifikasi = transactionId && orderId === transactionId
-      ? await bacaStatusMidtrans(transactionId, true)
+      ? await bacaStatusMidtrans(transactionId, true, 'DANA')
       : null;
     if (statusTerverifikasi) orderId = statusTerverifikasi.order_id;
     const [rows] = await db.execute(

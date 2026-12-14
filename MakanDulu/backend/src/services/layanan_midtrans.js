@@ -60,8 +60,10 @@ const snap = new midtransClient.Snap({
   clientKey: (process.env.MIDTRANS_CLIENT_KEY || '').trim(),
 });
 
-// Tanpa header ini, Get Status DANA mengembalikan transaction_id sebagai order_id.
-snap.httpClient.http_client.defaults.headers.get['transaction-source'] = 'SNAP_API';
+// DANA memerlukan SNAP_API untuk mendapatkan order_id merchant. GoPay QRIS
+// mengembalikan 404 dengan header itu, jadi pisahkan klien untuk request paralel.
+const snapDana = new midtransClient.Snap(snap.apiConfig.get());
+snapDana.httpClient.http_client.defaults.headers.get['transaction-source'] = 'SNAP_API';
 
 /**
  * Buat transaksi Snap Midtrans untuk pembayaran online (E-Wallet, VA, QRIS, Kartu).
@@ -127,13 +129,15 @@ const buatTransaksiSnap = async ({
 /**
  * Cek status transaksi pembayaran langsung dari server Midtrans.
  * @param {string} referensi transaction_id atau order_id
+ * @param {string} [metodePembayaran] Metode yang tersimpan saat checkout
  * @returns {Promise<Object>}
  */
-const cekStatusTransaksi = async (referensi) => {
+const cekStatusTransaksi = async (referensi, metodePembayaran = '') => {
   if (typeof referensi !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(referensi)) {
     throw new Error('Referensi transaksi Midtrans tidak valid.');
   }
-  return snap.transaction.status(referensi);
+  const client = /dana/i.test(metodePembayaran) ? snapDana : snap;
+  return client.transaction.status(referensi);
 };
 
 const normalisasiWaktuKadaluarsaMidtrans = (expiryTime) => {

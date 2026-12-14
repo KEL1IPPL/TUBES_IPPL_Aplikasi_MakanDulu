@@ -87,9 +87,9 @@ async function aktifkanPesanan(idPesanan, tx) {
 
 // DANA memerlukan transaction_id untuk Get Status. ID dari Snap hanya petunjuk
 // pencarian. Status, nominal, dan order_id selalu berasal dari server Midtrans.
-async function bacaStatusMidtrans(referensi, wajibVerifikasi) {
+async function bacaStatusMidtrans(referensi, wajibVerifikasi, metodePembayaran) {
   try {
-    return await cekStatusTransaksi(referensi);
+    return await cekStatusTransaksi(referensi, metodePembayaran);
   } catch (error) {
     if (wajibVerifikasi) throw gagal(503, 'Status transaksi Midtrans belum dapat diverifikasi.');
     return null;
@@ -105,7 +105,9 @@ async function sinkronkanPembayaran(p, transactionId, wajibVerifikasi = false, s
     return {};
   }
 
-  const tx = statusTerverifikasi || await bacaStatusMidtrans(referensi || p.midtransOrderId, wajibVerifikasi);
+  const tx = statusTerverifikasi || await bacaStatusMidtrans(
+    referensi || p.midtransOrderId, wajibVerifikasi, p.metodePembayaran
+  );
   if (!tx) return {};
   validasiTransaksi(p, tx, referensi);
   const status = tx.transaction_status;
