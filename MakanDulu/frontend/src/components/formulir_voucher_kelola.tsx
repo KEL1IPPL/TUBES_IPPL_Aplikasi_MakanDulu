@@ -31,6 +31,7 @@ const FormulirVoucherKelola: React.FC<FormulirVoucherProps> = ({
   const [discountValue, setDiscountValue] = useState(
     initialVoucher ? String(initialVoucher.nilaiDiskon) : ''
   );
+  const [minSpend, setMinSpend] = useState(initialVoucher ? String(initialVoucher.minimalBelanja) : '');
   const [quota, setQuota] = useState(initialVoucher ? String(initialVoucher.kuota) : '');
   const [expiryDate, setExpiryDate] = useState(
     initialVoucher?.tanggalBerakhir?.slice(0, 16) || tanggalDefault()
@@ -42,15 +43,20 @@ const FormulirVoucherKelola: React.FC<FormulirVoucherProps> = ({
     event.preventDefault();
     setErrorMessage('');
 
-    if (!code.trim() || !discountValue.trim() || !quota.trim() || !expiryDate) {
+    if (!code.trim() || !discountValue.trim() || !minSpend.trim() || !quota.trim() || !expiryDate) {
       setErrorMessage('Kolom wajib harus diisi.');
       return;
     }
 
     const nilai = Number(discountValue);
+    const minimalBelanja = Number(minSpend);
     const jumlahKuota = Number(quota);
     if (!Number.isFinite(nilai) || nilai <= 0 || (discountType === 'percentage' && nilai > 100)) {
       setErrorMessage('Nilai diskon tidak valid.');
+      return;
+    }
+    if (!Number.isSafeInteger(minimalBelanja) || minimalBelanja < 0 || minimalBelanja > 4294967295) {
+      setErrorMessage('Minimal belanja harus berupa rupiah bulat dari Rp0 sampai Rp4.294.967.295.');
       return;
     }
     if (!Number.isSafeInteger(jumlahKuota) || jumlahKuota <= 0) {
@@ -66,6 +72,7 @@ const FormulirVoucherKelola: React.FC<FormulirVoucherProps> = ({
       kodeVoucher: code.trim().toUpperCase(),
       jenisDiskon: discountType === 'percentage' ? 'Persentase' : 'Nominal',
       nilaiDiskon: nilai,
+      minimalBelanja,
       kuota: jumlahKuota,
       tanggalBerakhir: expiryDate,
     };
@@ -154,6 +161,29 @@ const FormulirVoucherKelola: React.FC<FormulirVoucherProps> = ({
             className="w-full px-3 py-2 bg-[#f9f9ff] text-xs rounded-xl border border-[#dee8ff] focus:outline-none focus:ring-2 focus:ring-[#a33900]"
           />
         </div>
+      </div>
+
+      <div>
+        <label className="block text-xs font-bold text-[#111c2d] mb-1" htmlFor="voucher-min-spend">
+          Minimal Belanja (Rp)
+        </label>
+        <input
+          id="voucher-min-spend"
+          type="number"
+          inputMode="numeric"
+          min="0"
+          max="4294967295"
+          step="1"
+          required
+          placeholder="Contoh 30000"
+          aria-describedby="voucher-min-spend-hint"
+          value={minSpend}
+          onChange={(event) => setMinSpend(event.target.value)}
+          className="w-full px-3 py-2 bg-[#f9f9ff] text-xs rounded-xl border border-[#dee8ff] focus:outline-none focus:ring-2 focus:ring-[#a33900]"
+        />
+        <p id="voucher-min-spend-hint" className="mt-1 text-[11px] text-[#5a4138]">
+          Dihitung dari subtotal menu. Isi 0 jika tidak ada minimal belanja.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

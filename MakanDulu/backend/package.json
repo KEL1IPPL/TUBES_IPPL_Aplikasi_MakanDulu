@@ -10,6 +10,7 @@
   "scripts": {
     "test": "node --test",
     "start": "node src/index.js",
+    "start:webhook": "node src/webhook.js",
     "dev": "node --watch src/index.js"
   },
   "dependencies": {

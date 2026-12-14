@@ -1,8 +1,8 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { CartItem, DeliveryAddress, PaymentMethod, EWalletProvider, BankProvider, Voucher, OrderSuccessMeta } from '../types';
 import { ModalVoucher } from '../components/ModalVoucher';
 import { jalankanCheckoutDanPembayaran } from '../utils/pembayaranMidtrans';
-import apiClient from '../services/apiClient';
+import apiClient, { ApiError } from '../services/apiClient';
 
 interface KeranjangPembeliProps {
   cart: CartItem[];
@@ -25,8 +25,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
   onOpenStoreProfile,
   showToast
 }) => {
-  // Jangan memasang voucher mock secara otomatis; biarkan pembeli memilih voucher aktif dari DB
-  const [appliedVoucher, setAppliedVoucher] = useState<Voucher | null>(null);
+  const [selectedVoucher, setSelectedVoucher] = useState<Voucher | null>(null);
   const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<PaymentMethod>('ewallet');
   const [selectedEWallet, setSelectedEWallet] = useState<EWalletProvider>('GoPay');
@@ -42,6 +41,18 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
 
   const subtotal = cart.reduce((acc, item) => acc + item.price * item.qty, 0);
   const totalItemCount = cart.reduce((acc, item) => acc + item.qty, 0);
+  const appliedVoucher = selectedVoucher && subtotal >= selectedVoucher.minSpend ? selectedVoucher : null;
+
+  useEffect(() => {
+    if (selectedVoucher && !appliedVoucher) {
+      setSelectedVoucher(null);
+      showToast(
+        'Voucher Dilepas',
+        `Minimal belanja untuk ${selectedVoucher.code} adalah Rp${selectedVoucher.minSpend.toLocaleString('id-ID')}.`,
+        true
+      );
+    }
+  }, [selectedVoucher, appliedVoucher, showToast]);
 
   const calculateDiscount = (voucher: Voucher | null, sub: number): number => {
     if (!voucher || sub === 0) return 0;
@@ -51,7 +62,6 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
     ) {
       return voucher.validatedDiscount;
     }
-    if (sub < voucher.minSpend) return 0;
     if (voucher.discountType === 'shipping') {
       return Math.min(voucher.discountValue, shippingFee);
     }
@@ -185,6 +195,9 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
     } catch (err) {
       checkoutLock.current = false;
       setIsSubmittingOrder(false);
+      if (err instanceof ApiError && (err.responseBody as { code?: string })?.code === 'VOUCHER_MIN_SPEND') {
+        setSelectedVoucher(null);
+      }
       showToast(
         'Gagal Membuat Pesanan',
         err instanceof Error ? err.message : 'Terjadi kesalahan pada server saat memproses pesanan.',
@@ -413,7 +426,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setAppliedVoucher(null);
+                      setSelectedVoucher(null);
                       showToast('Voucher Dilepas', 'Potongan diskon telah dibatalkan.');
                     }}
                     className="px-3 py-2 text-xs font-bold text-[#ba1a1a] hover:bg-[#ffdad6] rounded-xl transition-colors"
@@ -697,7 +710,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
         isOpen={isVoucherModalOpen}
         onClose={() => setIsVoucherModalOpen(false)}
         selectedVoucher={appliedVoucher}
-        onApplyVoucher={(vouch) => setAppliedVoucher(vouch)}
+        onApplyVoucher={setSelectedVoucher}
         subtotal={subtotal}
         items={cart.map((item) => ({
           idMenu: item.menuId || item.id,

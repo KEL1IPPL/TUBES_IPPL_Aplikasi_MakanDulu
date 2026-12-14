@@ -212,6 +212,9 @@ const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }
               voucher.jenisDiskon === 'Persentase'
                 ? `${Number(voucher.nilaiDiskon)}%`
                 : `Rp ${Number(voucher.nilaiDiskon).toLocaleString('id-ID')}`;
+            const minimalBelanja = Number(voucher.minimalBelanja);
+            const minimalBelanjaValid =
+              Number.isSafeInteger(minimalBelanja) && minimalBelanja >= 0;
             return (
               <article
                 key={voucher.idVoucher}
@@ -240,6 +243,14 @@ const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }
                     <div className="flex justify-between gap-2">
                       <span>Nilai diskon</span>
                       <span className="font-bold text-[#825100]">{nominal}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span>Minimal belanja</span>
+                      <span className="font-bold text-[#111c2d]">
+                        {minimalBelanjaValid
+                          ? `Rp ${minimalBelanja.toLocaleString('id-ID')}`
+                          : 'Belum tersedia'}
+                      </span>
                     </div>
                     <div className="flex justify-between gap-2">
                       <span>Sisa kuota</span>
@@ -282,7 +293,7 @@ const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }
 
       {showFormModal && (
         <div className="fixed inset-0 z-50 bg-[#111c2d]/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative bg-white w-full max-w-lg rounded-3xl p-6 shadow-2xl border border-[#dee8ff]">
+          <div className="relative my-auto bg-white w-full max-w-lg rounded-3xl p-6 shadow-2xl border border-[#dee8ff]">
             <FormulirVoucherKelola
               initialVoucher={editingVoucher}
               onSave={handleSaveVoucher}

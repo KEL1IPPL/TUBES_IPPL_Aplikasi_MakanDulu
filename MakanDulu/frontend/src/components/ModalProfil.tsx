@@ -23,6 +23,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onResetData,
   onLogout
 }) => {
+  const konfirmasiKeluarRef = React.useRef<HTMLDialogElement>(null);
+
   if (!isOpen) return null;
 
   const isPembeli = userRole === 'Pembeli';
@@ -274,10 +276,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                onClose();
-                onLogout();
-              }}
+              aria-haspopup="dialog"
+              onClick={() => konfirmasiKeluarRef.current?.showModal()}
               className="px-4 py-2.5 rounded-xl bg-white hover:bg-[#ffdad6] text-[#ba1a1a] text-xs font-bold border border-[#dee8ff] transition-all flex items-center gap-1.5"
             >
               <span className="material-symbols-outlined text-base">logout</span>
@@ -294,6 +294,42 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </button>
         </div>
       </div>
+
+      <dialog
+        ref={konfirmasiKeluarRef}
+        aria-labelledby="judul-konfirmasi-keluar"
+        aria-describedby="pesan-konfirmasi-keluar"
+        className="m-auto w-[90%] max-w-sm rounded-3xl border border-[#dee8ff] bg-white p-6 text-center text-[#111c2d] shadow-2xl backdrop:bg-[#111c2d]/60 backdrop:backdrop-blur-sm"
+      >
+        <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-[#ffdad6] text-[#ba1a1a]">
+          <span aria-hidden="true" className="material-symbols-outlined">logout</span>
+        </div>
+        <h2 id="judul-konfirmasi-keluar" className="text-lg font-bold">
+          Yakin ingin keluar dari akun?
+        </h2>
+        <p id="pesan-konfirmasi-keluar" className="mt-2 text-sm text-[#5a4138]">
+          Anda akan kembali ke halaman pilihan peran.
+        </p>
+        <div className="mt-6 grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => konfirmasiKeluarRef.current?.close()}
+            className="rounded-xl border border-[#dee8ff] py-3 text-sm font-bold hover:bg-[#f9f9ff]"
+          >
+            Tidak
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onLogout();
+            }}
+            className="rounded-xl bg-[#ba1a1a] py-3 text-sm font-bold text-white hover:bg-[#93000a]"
+          >
+            Iya
+          </button>
+        </div>
+      </dialog>
     </div>
   );
 };

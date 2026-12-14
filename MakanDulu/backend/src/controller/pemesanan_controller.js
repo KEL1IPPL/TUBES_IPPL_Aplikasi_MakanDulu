@@ -531,6 +531,7 @@ async function prosesReferensiMidtrans(req, res, webhook) {
     }
 
     const hasil = await sinkronkanPembayaran(p, transactionId, webhook, statusTerverifikasi);
+    if (webhook && res.locals?.webhookPublik) return res.status(200).json({ success: true });
     const statusPesanan = hasil.statusPesanan || p.statusPesanan;
     const statusPembayaran = hasil.statusPembayaran || p.statusPembayaran;
     const sisaDetik = hasil.sisaDetikDb ?? p.sisaDetikDb;

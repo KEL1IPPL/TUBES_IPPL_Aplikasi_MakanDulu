@@ -92,6 +92,7 @@ export interface VoucherKelola {
   kodeVoucher: string;
   jenisDiskon: 'Persentase' | 'Nominal';
   nilaiDiskon: number;
+  minimalBelanja: number;
   kuota: number;
   tanggalBerakhir: string;
   statusAktif: boolean;
@@ -102,6 +103,7 @@ export interface VoucherKelolaPayload {
   kodeVoucher: string;
   jenisDiskon: 'Persentase' | 'Nominal';
   nilaiDiskon: number;
+  minimalBelanja: number;
   kuota: number;
   tanggalBerakhir: string;
 }
@@ -119,6 +121,7 @@ export interface VoucherCheckoutValidation {
   kodeVoucher: string;
   jenisDiskon: 'Persentase' | 'Nominal';
   nilaiDiskon: number;
+  minimalBelanja: number;
   kuota: number;
   tanggalBerakhir: string;
   subtotal: number;
@@ -855,7 +858,8 @@ export const postJson = async <TResponse, TPayload>(
   if (!response.ok || data.success === false) {
     throw new ApiError(
       data.message || 'Permintaan ke server gagal.',
-      response.status
+      response.status,
+      data
     );
   }
 

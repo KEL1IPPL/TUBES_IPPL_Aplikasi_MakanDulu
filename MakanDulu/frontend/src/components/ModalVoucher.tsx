@@ -57,13 +57,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
 
   if (!isOpen) return null;
 
-  const terapkanVoucher = async (voucher: Voucher | null) => {
-    if (!voucher) {
-      onApplyVoucher(null);
-      setTempSelected(null);
-      return null;
-    }
-
+  const terapkanVoucher = async (voucher: Pick<Voucher, 'code' | 'idVoucher'>) => {
     if (validationLock.current) return null;
     validationLock.current = true;
     setSedangMemvalidasi(true);
@@ -74,10 +68,11 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
         items,
       });
       const data = response.data;
+      const promo = daftarVoucher.find((v) => v.idVoucher === data.idVoucher);
       const nilaiDiskon = Number(data.nilaiDiskon);
       const isPersentase = data.jenisDiskon === 'Persentase';
       const tervalidasi: Voucher = {
-        ...voucher,
+        ...promo,
         id: `vouch-db-${data.idVoucher}`,
         idVoucher: data.idVoucher,
         idPenjual: data.idPenjual,
@@ -86,9 +81,9 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
         description: `Diskon berlaku untuk pesanan toko. Sisa kuota: ${data.kuota}.`,
         discountType: isPersentase ? 'percentage' : 'fixed',
         discountValue: nilaiDiskon,
-        minSpend: 0,
-        expiryDate: voucher.expiryDate || new Date(data.tanggalBerakhir).toLocaleDateString('id-ID'),
-        tag: voucher.tag || 'Promo Toko',
+        minSpend: data.minimalBelanja,
+        expiryDate: promo?.expiryDate || new Date(data.tanggalBerakhir).toLocaleDateString('id-ID'),
+        tag: promo?.tag || 'Promo Toko',
         kuota: data.kuota,
         isActive: true,
         validatedSubtotal: data.subtotal,
@@ -118,24 +113,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
       return;
     }
 
-    const matched = daftarVoucher.find(
-      (v) => v.code.toUpperCase() === cleanCode
-    );
-
-    const candidate: Voucher = matched
-      ? { ...matched, idVoucher: undefined }
-      : {
-          id: '',
-          code: cleanCode,
-          title: 'Voucher Toko',
-          description: 'Voucher sedang divalidasi.',
-          discountType: 'fixed',
-          discountValue: 0,
-          minSpend: 0,
-          expiryDate: '',
-          tag: 'Promo Toko',
-        };
-    const result = await terapkanVoucher(candidate);
+    const result = await terapkanVoucher({ code: cleanCode });
     if (result) {
       setCustomCode('');
       onClose();
@@ -203,7 +181,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-extrabold text-[#111c2d]">Pilih Voucher Promo</h3>
-              <p className="text-xs text-[#5a4138]">Gunakan voucher untuk hemat biaya makan & ongkir</p>
+              <p className="text-xs text-[#5a4138]">Minimal belanja dihitung tanpa ongkir dan biaya layanan.</p>
             </div>
           </div>
           <button
@@ -243,7 +221,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
         <div className="mt-4 flex-1 overflow-y-auto space-y-3 pr-1">
           <div className="flex items-center justify-between text-xs text-[#5a4138] font-bold px-1">
             <span>Voucher Aktif ({daftarVoucher.length})</span>
-            <span>Total Belanja: Rp {subtotal.toLocaleString('id-ID')}</span>
+            <span>Subtotal menu Rp {subtotal.toLocaleString('id-ID')}</span>
           </div>
 
           {sedangMemuat ? (
@@ -364,7 +342,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
             </button>
             <button
               type="button"
-              disabled={sedangMemvalidasi}
+              disabled={sedangMemvalidasi || (!tempSelected && !selectedVoucher)}
               onClick={handleConfirmSelection}
               className="px-5 py-2.5 rounded-xl bg-[#a33900] hover:bg-[#cc4900] text-white text-xs font-bold transition-all shadow-sm disabled:opacity-60"
             >

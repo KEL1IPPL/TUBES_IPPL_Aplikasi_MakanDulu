@@ -1,0 +1,10 @@
+.env
+.env.*
+node_modules/
+uploads/
+database/
+test/
+*.zip
+*.log
+*.traineddata
+.git/

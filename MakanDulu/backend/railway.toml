@@ -1,0 +1,6 @@
+[deploy]
+startCommand = "npm run start:webhook"
+healthcheckPath = "/api/health"
+healthcheckTimeout = 90
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

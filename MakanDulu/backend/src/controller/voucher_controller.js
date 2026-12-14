@@ -53,6 +53,12 @@ const validasiVoucher = async (data) => {
 
   const nilaiDiskon = Number(nilaiMentah);
   const kuota = Number(kuotaMentah);
+  const minimalBelanja = typeof data.minimalBelanja === 'string' && /^\d+$/.test(data.minimalBelanja.trim())
+    ? Number(data.minimalBelanja)
+    : data.minimalBelanja;
+  if (!Number.isSafeInteger(minimalBelanja) || minimalBelanja < 0 || minimalBelanja > 4294967295) {
+    return { error: 'Minimal belanja harus berupa rupiah bulat dari Rp0 sampai Rp4.294.967.295.' };
+  }
   if (
     !Number.isFinite(nilaiDiskon) ||
     nilaiDiskon <= 0 ||
@@ -102,7 +108,7 @@ const validasiVoucher = async (data) => {
   }
 
   return {
-    value: { kodeVoucher, jenisDiskon, nilaiDiskon, kuota, tanggalSql },
+    value: { kodeVoucher, jenisDiskon, nilaiDiskon, minimalBelanja, kuota, tanggalSql },
   };
 };
 
@@ -122,7 +128,7 @@ const tanganiDuplikatKode = (error, res) => {
 const getVoucherAktif = async (_req, res) => {
   try {
     const [rows] = await db.execute(
-      `SELECT v.idVoucher, v.idPenjual, v.kodeVoucher, v.jenisDiskon, v.nilaiDiskon, v.kuota, v.tanggalBerakhir,
+      `SELECT v.idVoucher, v.idPenjual, v.kodeVoucher, v.jenisDiskon, v.nilaiDiskon, v.minimalBelanja, v.kuota, v.tanggalBerakhir,
               p.namaToko
        FROM Voucher v
        LEFT JOIN Penjual p ON v.idPenjual = p.idPenjual
@@ -153,7 +159,7 @@ const getVoucherAktif = async (_req, res) => {
         description: `Diskon ${labelNilai} untuk total menu. Sisa kuota: ${v.kuota}.`,
         discountType: isPersen ? 'percentage' : 'fixed',
         discountValue: nilai,
-        minSpend: 0,
+        minSpend: Number(v.minimalBelanja),
         expiryDate: `s/d ${tanggalFormatted}`,
         tag: v.namaToko || 'Promo MakanDulu',
         kuota: Number(v.kuota),
@@ -230,7 +236,7 @@ const getVoucherPenjual = async (req, res) => {
 
   try {
     const [rows] = await db.execute(
-      `SELECT idVoucher, kodeVoucher, jenisDiskon, nilaiDiskon, kuota,
+      `SELECT idVoucher, kodeVoucher, jenisDiskon, nilaiDiskon, minimalBelanja, kuota,
               DATE_FORMAT(tanggalBerakhir, '%Y-%m-%dT%H:%i:%s') AS tanggalBerakhir,
               statusAktif,
               CASE
@@ -261,7 +267,7 @@ const getDetailVoucherPenjual = async (req, res) => {
 
   try {
     const [rows] = await db.execute(
-      `SELECT idVoucher, kodeVoucher, jenisDiskon, nilaiDiskon, kuota,
+      `SELECT idVoucher, kodeVoucher, jenisDiskon, nilaiDiskon, minimalBelanja, kuota,
               DATE_FORMAT(tanggalBerakhir, '%Y-%m-%dT%H:%i:%s') AS tanggalBerakhir,
               statusAktif
        FROM Voucher
@@ -288,7 +294,7 @@ const tambahVoucher = async (req, res) => {
     if (hasilValidasi.error) {
       return res.status(400).json({ success: false, message: hasilValidasi.error });
     }
-    const { kodeVoucher, jenisDiskon, nilaiDiskon, kuota, tanggalSql } = hasilValidasi.value;
+    const { kodeVoucher, jenisDiskon, nilaiDiskon, minimalBelanja, kuota, tanggalSql } = hasilValidasi.value;
     const [duplikat] = await db.execute(
       'SELECT idVoucher FROM Voucher WHERE idPenjual = ? AND UPPER(kodeVoucher) = ? LIMIT 1',
       [idPenjual, kodeVoucher]
@@ -299,9 +305,9 @@ const tambahVoucher = async (req, res) => {
 
     const [hasil] = await db.execute(
       `INSERT INTO Voucher
-         (idPenjual, kodeVoucher, jenisDiskon, nilaiDiskon, kuota, tanggalBerakhir, statusAktif)
-       VALUES (?, ?, ?, ?, ?, ?, 1)`,
-      [idPenjual, kodeVoucher, jenisDiskon, nilaiDiskon, kuota, tanggalSql]
+         (idPenjual, kodeVoucher, jenisDiskon, nilaiDiskon, minimalBelanja, kuota, tanggalBerakhir, statusAktif)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      [idPenjual, kodeVoucher, jenisDiskon, nilaiDiskon, minimalBelanja, kuota, tanggalSql]
     );
     return res.status(201).json({
       success: true,
@@ -329,7 +335,7 @@ const perbaruiVoucher = async (req, res) => {
     if (hasilValidasi.error) {
       return res.status(400).json({ success: false, message: hasilValidasi.error });
     }
-    const { kodeVoucher, jenisDiskon, nilaiDiskon, kuota, tanggalSql } = hasilValidasi.value;
+    const { kodeVoucher, jenisDiskon, nilaiDiskon, minimalBelanja, kuota, tanggalSql } = hasilValidasi.value;
     const [duplikat] = await db.execute(
       `SELECT idVoucher FROM Voucher
        WHERE idPenjual = ? AND UPPER(kodeVoucher) = ? AND idVoucher <> ?
@@ -342,9 +348,9 @@ const perbaruiVoucher = async (req, res) => {
 
     const [hasil] = await db.execute(
       `UPDATE Voucher
-       SET kodeVoucher = ?, jenisDiskon = ?, nilaiDiskon = ?, kuota = ?, tanggalBerakhir = ?
+       SET kodeVoucher = ?, jenisDiskon = ?, nilaiDiskon = ?, minimalBelanja = ?, kuota = ?, tanggalBerakhir = ?
        WHERE idVoucher = ? AND idPenjual = ?`,
-      [kodeVoucher, jenisDiskon, nilaiDiskon, kuota, tanggalSql, idVoucher, idPenjual]
+      [kodeVoucher, jenisDiskon, nilaiDiskon, minimalBelanja, kuota, tanggalSql, idVoucher, idPenjual]
     );
     if (hasil.affectedRows === 0) {
       const [rows] = await db.execute(

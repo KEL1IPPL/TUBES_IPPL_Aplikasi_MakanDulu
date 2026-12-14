@@ -65,6 +65,16 @@ const snap = new midtransClient.Snap({
 const snapDana = new midtransClient.Snap(snap.apiConfig.get());
 snapDana.httpClient.http_client.defaults.headers.get['transaction-source'] = 'SNAP_API';
 
+// Sertakan webhook publik saat checkout lokal tanpa mengganti tujuan di dashboard.
+const notificationUrl = process.env.MIDTRANS_NOTIFICATION_URL?.trim();
+if (notificationUrl) {
+  const url = new URL(notificationUrl);
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash || notificationUrl.includes(',')) {
+    throw new Error('MIDTRANS_NOTIFICATION_URL harus berupa satu URL HTTPS.');
+  }
+  snap.httpClient.http_client.defaults.headers.post['X-Append-Notification'] = url.href;
+}
+
 /**
  * Buat transaksi Snap Midtrans untuk pembayaran online (E-Wallet, VA, QRIS, Kartu).
  * @param {Object} params

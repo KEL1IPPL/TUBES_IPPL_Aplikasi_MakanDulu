@@ -6,7 +6,7 @@ dotenv.config({
   path: path.join(__dirname, '..', '..', '.env'),
 });
 
-const requiredConfig = ['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'JWT_SECRET'];
+const requiredConfig = ['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME'];
 const missingConfig = requiredConfig.filter((key) => !process.env[key]);
 
 if (missingConfig.length > 0) {

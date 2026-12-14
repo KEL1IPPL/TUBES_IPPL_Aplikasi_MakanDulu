@@ -153,7 +153,7 @@ const validasiVoucherCheckout = async (
   }
 
   const [rows] = await executor.execute(
-    `SELECT idVoucher, idPenjual, kodeVoucher, jenisDiskon, nilaiDiskon,
+    `SELECT idVoucher, idPenjual, kodeVoucher, jenisDiskon, nilaiDiskon, minimalBelanja,
             kuota, statusAktif, tanggalBerakhir, (tanggalBerakhir >= NOW()) AS masihBerlaku
      FROM Voucher
      WHERE UPPER(kodeVoucher) = ?
@@ -222,8 +222,11 @@ const validasiVoucherCheckout = async (
   }
 
   const nilaiDiskon = Number(voucher.nilaiDiskon);
+  const minimalBelanja = Number(voucher.minimalBelanja);
   const subtotalTransaksi = Number(subtotal);
   if (
+    !Number.isSafeInteger(minimalBelanja) ||
+    minimalBelanja < 0 ||
     !Number.isFinite(nilaiDiskon) ||
     nilaiDiskon <= 0 ||
     !Number.isSafeInteger(subtotalTransaksi) ||
@@ -234,6 +237,17 @@ const validasiVoucherCheckout = async (
         status: 409,
         code: 'VOUCHER_INVALID',
         message: 'Data voucher atau total transaksi tidak valid.',
+      },
+    };
+  }
+
+  if (subtotalTransaksi < minimalBelanja) {
+    const kurang = minimalBelanja - subtotalTransaksi;
+    return {
+      error: {
+        status: 422,
+        code: 'VOUCHER_MIN_SPEND',
+        message: `Minimal belanja Rp${minimalBelanja.toLocaleString('id-ID')}. Tambah menu senilai Rp${kurang.toLocaleString('id-ID')} lagi untuk memakai voucher ini.`,
       },
     };
   }
@@ -252,6 +266,7 @@ const validasiVoucherCheckout = async (
       kodeVoucher: voucher.kodeVoucher,
       jenisDiskon: voucher.jenisDiskon,
       nilaiDiskon,
+      minimalBelanja,
       kuota: Number(voucher.kuota),
       tanggalBerakhir: voucher.tanggalBerakhir,
       subtotal: subtotalTransaksi,
