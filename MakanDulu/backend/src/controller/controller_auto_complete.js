@@ -20,7 +20,7 @@ const autoCompletePesanan = async () => {
        WHERE p.statusPesanan = 'Menunggu Konfirmasi Pembeli'
          AND bp.diunggahPada <= DATE_SUB(NOW(), INTERVAL 24 HOUR)
          AND (
-           b.statusPembayaran = 'Pembayaran Berhasil'
+           b.statusPembayaran IN ('Pembayaran Berhasil', 'settlement')
            OR (
              UPPER(COALESCE(b.metodePembayaran, '')) NOT LIKE '%NON-COD%'
              AND (

@@ -18,10 +18,11 @@ interface PesananPenjualProps {
 
 const mapStatusUi = (
   statusDb: string
-): 'menunggu' | 'dimasak' | 'siap_diantar' | 'menunggu_pembeli' | 'selesai' | 'auto_batal_10mnt' => {
+): 'menunggu_pembayaran' | 'menunggu' | 'dimasak' | 'siap_diantar' | 'menunggu_pembeli' | 'selesai' | 'auto_batal_10mnt' => {
   const s = String(statusDb || '').toLowerCase();
   if (s.includes('batal')) return 'auto_batal_10mnt';
   if (s.includes('selesai')) return 'selesai';
+  if (s.includes('menunggu pembayaran')) return 'menunggu_pembayaran';
   if (s.includes('menunggu konfirmasi pembeli')) return 'menunggu_pembeli';
   if (s.includes('antar')) return 'siap_diantar';
   if (s.includes('sedang disiapkan') || s.includes('diterima') || s.includes('disiapkan')) {
@@ -35,7 +36,9 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
   onNavigateToDashboard,
   userProfile,
 }) => {
-  const [activeFilter, setActiveFilter] = useState<'semua' | 'menunggu' | 'dimasak' | 'siap' | 'batal'>('semua');
+  const [activeFilter, setActiveFilter] = useState<
+    'semua' | 'pembayaran' | 'menunggu' | 'dimasak' | 'siap' | 'batal'
+  >('semua');
   const [orders, setOrders] = useState<PenjualOrderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<number | null>(null);
@@ -62,11 +65,22 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
     muatPesanan(true);
   }, [muatPesanan]);
 
-  // Countdown hitung mundur 10 menit tersinkronisasi dengan batasKonfirmasiAt database (tanpa auto-refresh)
+  useEffect(() => {
+    const refresh = setInterval(() => muatPesanan(false), 30000);
+    return () => clearInterval(refresh);
+  }, [muatPesanan]);
+
+  // Keep the payment and seller-confirmation countdowns aligned with their server deadlines.
   useEffect(() => {
     const timer = setInterval(() => {
       setOrders((prev) =>
         prev.map((order) => {
+          if (mapStatusUi(order.statusPesanan) === 'menunggu_pembayaran') {
+            const paymentRemainingSeconds = order.paymentExpiresAt
+              ? Math.max(0, Math.ceil((new Date(order.paymentExpiresAt).getTime() - Date.now()) / 1000))
+              : null;
+            return { ...order, paymentRemainingSeconds };
+          }
           if (mapStatusUi(order.statusPesanan) === 'menunggu') {
             const nextSecs = order.batasKonfirmasiAt
               ? Math.max(0, Math.floor((new Date(order.batasKonfirmasiAt).getTime() - Date.now()) / 1000))
@@ -185,6 +199,7 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
 
   const filteredOrders = orders.filter((ord) => {
     const uiStatus = mapStatusUi(ord.statusPesanan);
+    if (activeFilter === 'pembayaran') return uiStatus === 'menunggu_pembayaran';
     if (activeFilter === 'menunggu') return uiStatus === 'menunggu';
     if (activeFilter === 'dimasak') return uiStatus === 'dimasak';
     if (activeFilter === 'siap') return ['siap_diantar', 'menunggu_pembeli', 'selesai'].includes(uiStatus);
@@ -192,6 +207,9 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
     return true;
   });
 
+  const countMenungguPembayaran = orders.filter(
+    (o) => mapStatusUi(o.statusPesanan) === 'menunggu_pembayaran'
+  ).length;
   const countMenunggu = orders.filter((o) => mapStatusUi(o.statusPesanan) === 'menunggu').length;
   const countDimasak = orders.filter((o) => mapStatusUi(o.statusPesanan) === 'dimasak').length;
   const countSiap = orders.filter((o) =>
@@ -228,7 +246,7 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
             Pesanan Masuk {userProfile?.storeName || 'Resto'}
           </h1>
           <p className="text-xs sm:text-sm text-[#5a4138] mt-1">
-            Pesanan Non-COD hanya masuk setelah pembayaran berhasil diverifikasi. Segera periksa rincian dan klik <strong>"Terima Pesanan"</strong> sebelum timer 10 menit berakhir.
+            Pesanan yang belum dibayar tampil terpisah. Tombol <strong>"Terima Pesanan"</strong> baru tersedia setelah pembayaran berhasil diverifikasi.
           </p>
         </div>
 
@@ -268,6 +286,7 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
       <div className="flex items-center gap-2 overflow-x-auto my-4 pb-1">
         {[
           { id: 'semua', label: `Semua Pesanan (${orders.length})` },
+          { id: 'pembayaran', label: `Menunggu Pembayaran (${countMenungguPembayaran})` },
           { id: 'menunggu', label: `Perlu Konfirmasi (${countMenunggu})` },
           { id: 'dimasak', label: `Sedang Disiapkan (${countDimasak})` },
           { id: 'siap', label: `Diantar / Selesai (${countSiap})` },
@@ -331,6 +350,16 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
                       <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ffdad6] text-[#ba1a1a] text-[11px] font-bold animate-pulse">
                         <span className="material-symbols-outlined text-xs">alarm</span>
                         <span>Sisa: {formatTimer(ord.remainingSeconds)}</span>
+                      </div>
+                    )}
+                    {uiStatus === 'menunggu_pembayaran' && (
+                      <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#fff7ed] text-[#9a3412] text-[11px] font-bold border border-[#fdba74]">
+                        <span className="material-symbols-outlined text-xs">hourglass_top</span>
+                        <span>
+                          {ord.paymentRemainingSeconds === null || ord.paymentRemainingSeconds === undefined
+                            ? 'Menunggu Pembayaran'
+                            : `Menunggu Pembayaran • Sisa ${formatTimer(ord.paymentRemainingSeconds)}`}
+                        </span>
                       </div>
                     )}
                     {uiStatus === 'dimasak' && (
@@ -407,6 +436,11 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
 
                 {/* Action Buttons */}
                 <div className="pt-4 mt-3 border-t border-[#f0f3ff]">
+                  {uiStatus === 'menunggu_pembayaran' && (
+                    <p className="text-center text-[11px] text-[#825100] font-semibold">
+                      Tombol konfirmasi aktif setelah pembayaran berhasil.
+                    </p>
+                  )}
                   {uiStatus === 'menunggu' && (
                     <div className="space-y-2">
                       <button

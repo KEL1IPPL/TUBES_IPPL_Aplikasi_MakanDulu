@@ -17,8 +17,10 @@ export interface TrackingPesananData {
   kodeVoucher?: string | null;
   idPembayaran?: number | null;
   midtransOrderId?: string | null;
+  snapToken?: string | null;
   metodePembayaran?: string | null;
   statusPembayaran?: string | null;
+  paymentExpiresAt?: string | null;
   totalBayar?: number | null;
   tanggalPembayaran?: string | null;
   namaToko?: string | null;
@@ -927,6 +929,12 @@ export const requestPasswordReset = (payload: ResetPasswordPayload) =>
     payload
   );
 
+export const resendPasswordResetOtp = (payload: ResetPasswordPayload) =>
+  postJson<ResetPasswordResponse, ResetPasswordPayload>(
+    '/api/auth/password-reset/resend',
+    payload
+  );
+
 export const verifyPasswordResetOtp = (payload: VerifyOtpPayload) =>
   postJson<ResetPasswordResponse, VerifyOtpPayload>(
     '/api/auth/password-reset/verify',
@@ -1021,6 +1029,8 @@ export interface PenjualOrderItem {
   totalPrice: number;
   discount: number;
   remainingSeconds: number;
+  paymentExpiresAt?: string | null;
+  paymentRemainingSeconds?: number | null;
   batasKonfirmasiAt?: string | null;
   statusPesanan: string;
   podImageUrl?: string | null;
@@ -1093,8 +1103,9 @@ export const buatPesanan = (payload: PesananPayload) =>
 export const konfirmasiPembayaranSelesai = (
   idPesanan: number,
   midtransResult?: unknown
-) =>
-  postJson<
+) => {
+  const { transaction_id, order_id } = (midtransResult || {}) as { transaction_id?: string; order_id?: string };
+  return postJson<
     {
       success: boolean;
       message: string;
@@ -1107,7 +1118,8 @@ export const konfirmasiPembayaranSelesai = (
       };
     },
     { midtransResult?: unknown }
-  >(`/api/pembayaran/selesai/${idPesanan}`, { midtransResult });
+  >(`/api/pembayaran/selesai/${idPesanan}`, { midtransResult: { transaction_id, order_id } });
+};
 
 export const getStatusPesanan = async (idPesanan: number) => {
   const response = await fetch(`/api/pemesanan/${idPesanan}`, { headers: getAuthHeaders() });

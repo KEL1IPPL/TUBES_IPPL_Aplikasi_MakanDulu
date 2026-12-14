@@ -1,5 +1,6 @@
 'use strict';
 
+const { sudahLunas } = require('../services/status_pembayaran');
 const db = require('../config/db');
 
 /**
@@ -113,14 +114,14 @@ const pulihkanTimerSaatStartup = async () => {
               b.metodePembayaran, b.statusPembayaran
        FROM Pesanan p
        LEFT JOIN Pembayaran b ON p.idPesanan = b.idPesanan
-       WHERE p.statusPesanan = 'Menunggu Konfirmasi Penjual'`
+       WHERE p.statusPesanan IN ('Menunggu Konfirmasi Penjual', 'diproses')`
     );
 
     for (const row of rows) {
       const isCod =
         String(row.metodePembayaran || '').toUpperCase().includes('COD') &&
         !String(row.metodePembayaran || '').toUpperCase().includes('NON-COD');
-      const isPaid = row.statusPembayaran === 'Pembayaran Berhasil';
+      const isPaid = sudahLunas(row.statusPembayaran);
 
       // Hanya pesanan COD atau Non-COD yang sudah dibayar yang punya timer konfirmasi penjual
       if (!isCod && !isPaid) continue;

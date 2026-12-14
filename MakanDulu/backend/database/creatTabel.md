@@ -150,7 +150,8 @@ CREATE TABLE Pesanan (
         'Menunggu Konfirmasi Pembeli',
         'Pesanan Selesai',
         'Dibatalkan',
-        'Dibatalkan Otomatis'
+        'Dibatalkan Otomatis',
+        'diproses'
     ) NOT NULL DEFAULT 'Menunggu Konfirmasi Penjual',
 
     totalHarga DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -204,6 +205,9 @@ CREATE TABLE DetailPesanan (
 CREATE TABLE Pembayaran (
     idPembayaran INT AUTO_INCREMENT PRIMARY KEY,
     idPesanan INT NOT NULL UNIQUE,
+    midtransOrderId VARCHAR(100) NULL UNIQUE,
+    midtransTransactionId VARCHAR(100) NULL,
+    snapToken VARCHAR(255) NULL,
     metodePembayaran VARCHAR(30) NOT NULL,
 
     statusPembayaran ENUM(
@@ -212,7 +216,8 @@ CREATE TABLE Pembayaran (
         'Pembayaran Berhasil',
         'Pembayaran Gagal',
         'Pembayaran Dibatalkan',
-        'Kadaluarsa'
+        'Kadaluarsa',
+        'settlement'
     ) NOT NULL DEFAULT 'Menunggu Pembayaran',
 
     totalBayar DECIMAL(12,2) NOT NULL,

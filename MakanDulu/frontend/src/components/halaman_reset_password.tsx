@@ -1,9 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import {
   requestPasswordReset,
+  resendPasswordResetOtp,
   verifyPasswordResetOtp,
   saveNewPassword,
 } from '../services/apiClient';
+
+const OTP_RATE_LIMIT_MESSAGE = 'Batas pengiriman tercapai, coba 1 menit lagi';
+const OTP_RESEND_COOLDOWN_SECONDS = 60;
 
 interface HalamanResetPasswordProps {
   role: 'Pembeli' | 'Penjual';
@@ -21,7 +25,8 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
   const [step, setStep] = useState<'request' | 'otp' | 'new_password' | 'done'>('request');
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
-  const [timer, setTimer] = useState(60);
+  const [timer, setTimer] = useState(0);
+  const [resendError, setResendError] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [resetToken, setResetToken] = useState('');
@@ -37,6 +42,12 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
     return () => clearInterval(interval);
   }, [step, timer]);
 
+  useEffect(() => {
+    if (timer === 0 && resendError === OTP_RATE_LIMIT_MESSAGE) {
+      setResendError('');
+    }
+  }, [timer, resendError]);
+
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) {
@@ -51,10 +62,32 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
     try {
       await requestPasswordReset({ email: email.trim(), role });
       setStep('otp');
-      setTimer(60);
+      setTimer(OTP_RESEND_COOLDOWN_SECONDS);
+      setResendError('');
       showToast('Kode OTP Terkirim', `Kode verifikasi telah dikirimkan ke ${email}.`);
     } catch (error) {
       showToast('Gagal Mengirim OTP', error instanceof Error ? error.message : 'Permintaan reset gagal.', true);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setIsLoading(true);
+    setResendError('');
+    try {
+      await resendPasswordResetOtp({ email: email.trim(), role });
+      setOtp('');
+      setResetToken('');
+      setTimer(OTP_RESEND_COOLDOWN_SECONDS);
+      showToast('Kode OTP Terkirim Ulang', 'Kode baru telah dikirim. Kode sebelumnya tidak berlaku.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Gagal mengirim ulang kode OTP.';
+      setResendError(message);
+      if (message === OTP_RATE_LIMIT_MESSAGE) {
+        setTimer(OTP_RESEND_COOLDOWN_SECONDS);
+      }
+      showToast('Gagal Mengirim Ulang OTP', message, true);
     } finally {
       setIsLoading(false);
     }
@@ -175,10 +208,28 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-between text-xs text-[#5a4138]">
-            <span>Kirim ulang kode dalam:</span>
-            <span className="font-bold text-[#ba1a1a]">{timer > 0 ? `${timer} detik` : 'Bisa kirim ulang'}</span>
-          </div>
+          <button
+            type="button"
+            onClick={handleResendOtp}
+            disabled={isLoading || timer > 0}
+            className="w-full py-2.5 px-6 rounded-xl bg-[#fff7ed] hover:bg-[#ffedd5] disabled:opacity-60 disabled:cursor-not-allowed text-[#9a3412] border border-[#fdba74] font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2"
+          >
+            {isLoading ? (
+              <>
+                <span className="material-symbols-outlined text-base animate-spin">progress_activity</span>
+                <span>Mengirim Ulang...</span>
+              </>
+            ) : timer > 0 ? (
+              `Tunggu ${timer} detik`
+            ) : (
+              'Kirim Ulang Kode'
+            )}
+          </button>
+          {resendError && (
+            <p role="status" aria-live="polite" className="text-xs font-semibold text-[#ba1a1a]">
+              {resendError}
+            </p>
+          )}
 
           <button
             type="submit"

@@ -1,6 +1,7 @@
 'use strict';
 
 const { kembalikanKuotaVoucher } = require('./layanan_voucher');
+const layananNotifikasi = require('./layanan_notifikasi');
 
 const reservasiStokPesanan = async (connection, jumlahPerMenu) => {
   const reservasi = [...jumlahPerMenu.entries()].sort(([idA], [idB]) => idA - idB);
@@ -54,7 +55,7 @@ const batalkanPesananBelumDibayar = async (idPesanan, statusPembayaranBaru) => {
     await connection.beginTransaction();
     transactionStarted = true;
     const [pesananRows] = await connection.execute(
-      `SELECT p.statusPesanan, p.idVoucher, b.statusPembayaran
+      `SELECT p.statusPesanan, p.idPembeli, p.idVoucher, b.statusPembayaran
        FROM Pesanan p
        JOIN Pembayaran b ON b.idPesanan = p.idPesanan
        WHERE p.idPesanan = ?
@@ -101,9 +102,23 @@ const batalkanPesananBelumDibayar = async (idPesanan, statusPembayaranBaru) => {
     await connection.commit();
     transactionFinished = true;
 
+    try {
+      await layananNotifikasi.kirimNotifikasiPembayaranDibatalkan({
+        idPesanan,
+        idPembeli: pesanan.idPembeli,
+        statusPembayaran: statusPembayaranBaru,
+      });
+    } catch (error) {
+      console.error(
+        `[layanan_reservasi_stok] Gagal mengirim notifikasi pembatalan pembayaran pesanan #${idPesanan}:`,
+        error
+      );
+    }
+
     return {
       success: true,
       idPesanan: Number(idPesanan),
+      idPembeli: Number(pesanan.idPembeli),
       statusPembayaran: statusPembayaranBaru,
       statusPesanan: 'Dibatalkan',
       jumlahStokDikembalikan,

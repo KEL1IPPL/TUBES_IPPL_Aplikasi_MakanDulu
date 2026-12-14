@@ -13,6 +13,9 @@ import {
   PesananPayload,
 } from '../services/apiClient';
 
+export const sudahLunas = (status?: string | null) =>
+  status === 'settlement' || status === 'Pembayaran Berhasil';
+
 interface JalankanCheckoutParams {
   payload: PesananPayload;
   cart: CartItem[];
@@ -30,6 +33,26 @@ interface JalankanCheckoutParams {
   onFinishUi: () => void;
   showToast: (title: string, message: string, isError?: boolean) => void;
 }
+
+export const getEnabledSnapPayments = (
+  paymentMethod: PaymentMethod,
+  providerLabel: string
+): string[] => {
+  if (paymentMethod === 'ewallet') {
+    const provider = providerLabel.toLowerCase();
+    if (provider.includes('dana')) return ['dana'];
+    if (provider.includes('ovo')) return ['ovo'];
+    if (provider.includes('qris')) return ['qris'];
+    return ['gopay'];
+  }
+  if (paymentMethod !== 'bank_va') return [];
+
+  const provider = providerLabel.toLowerCase();
+  if (provider.includes('bni')) return ['bni_va'];
+  if (provider.includes('mandiri')) return ['echannel'];
+  if (provider.includes('lainnya')) return ['other_va'];
+  return ['bca_va'];
+};
 
 /**
  * Helper terpadu untuk Checkout & Pembayaran Midtrans Snap (Non-COD vs COD).
@@ -124,14 +147,14 @@ export const jalankanCheckoutDanPembayaran = async ({
   }
 
   // Jika totalBayar === 0 (terpotong penuh oleh voucher) -> langsung terverifikasi tanpa Midtrans
-  if (authoritativeTotal === 0 || statusPembayaran === 'Pembayaran Berhasil') {
+  if (authoritativeTotal === 0 || sudahLunas(statusPembayaran)) {
     onFinishUi();
     onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
       idPesanan,
       orderNumber: formattedOrderNumber,
       midtransOrderId: orderId,
       statusPesanan: statusPesanan || 'Menunggu Konfirmasi Penjual',
-      statusPembayaran: 'Pembayaran Berhasil',
+      statusPembayaran: statusPembayaran || 'Pembayaran Berhasil',
       batasKonfirmasiAt: batasKonfirmasiAt || null,
       catatan: payload.catatan,
       totalBayar: authoritativeTotal,
@@ -149,124 +172,50 @@ export const jalankanCheckoutDanPembayaran = async ({
 
   // Jika metode Non-COD: buka popup Midtrans Snap
   if (typeof window !== 'undefined' && window.snap && snapToken) {
+    const perbaruiDariServer = async (result?: unknown) => {
+      let data: Awaited<ReturnType<typeof konfirmasiPembayaranSelesai>>['data'] | undefined;
+      try {
+        const response = result
+          ? await konfirmasiPembayaranSelesai(idPesanan, result)
+          : await cekStatusPembayaran(idPesanan);
+        data = response.data;
+      } catch (error) {
+        console.warn('Status pembayaran belum dapat diverifikasi:', error);
+      }
+
+      onFinishUi();
+      onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
+        idPesanan,
+        orderNumber: formattedOrderNumber,
+        midtransOrderId: orderId,
+        statusPesanan: data?.statusPesanan || 'Menunggu Pembayaran',
+        statusPembayaran: data?.statusPembayaran || 'Menunggu Pembayaran',
+        batasKonfirmasiAt: data?.batasKonfirmasiAt || null,
+        snapToken,
+        catatan: payload.catatan,
+        totalBayar: authoritativeTotal,
+        totalHargaItem,
+        totalDiskon,
+        biayaOngkir,
+        kodeVoucher: payload.kodeVoucher,
+      });
+      if (data?.statusPesanan?.includes('Dibatalkan')) {
+        showToast('Pesanan Dibatalkan', data.statusPesanan, true);
+      } else if (sudahLunas(data?.statusPembayaran)) {
+        showToast('Pembayaran Berhasil!', 'Pembayaran terverifikasi. Pesanan sudah masuk ke penjual.');
+      } else {
+        showToast('Menunggu Verifikasi', 'Status pembayaran akan diperbarui otomatis. Jika saldo sudah terpotong, jangan membayar ulang.');
+      }
+    };
+
     window.snap.pay(snapToken, {
-      onSuccess: async (result: unknown) => {
-        let finalStatusPesanan = 'Menunggu Konfirmasi Penjual';
-        let finalBatas = batasKonfirmasiAt || null;
-        try {
-          const konfRes = await konfirmasiPembayaranSelesai(idPesanan, result);
-          if (konfRes?.data) {
-            finalStatusPesanan = konfRes.data.statusPesanan || finalStatusPesanan;
-            finalBatas = konfRes.data.batasKonfirmasiAt ?? finalBatas;
-          }
-        } catch (err) {
-          console.error('Gagal konfirmasi status pembayaran ke backend:', err);
-        }
-
-        onFinishUi();
-        onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
-          idPesanan,
-          orderNumber: formattedOrderNumber,
-          midtransOrderId: orderId,
-          statusPesanan: finalStatusPesanan,
-          statusPembayaran: 'Pembayaran Berhasil',
-          batasKonfirmasiAt: finalBatas,
-          snapToken,
-          catatan: payload.catatan,
-          totalBayar: authoritativeTotal,
-          totalHargaItem,
-          totalDiskon,
-          biayaOngkir,
-          kodeVoucher: payload.kodeVoucher,
-        });
-        showToast(
-          'Pembayaran Berhasil!',
-          'Pembayaran terverifikasi. Pesanan Anda telah masuk ke penjual dan menunggu konfirmasi.'
-        );
-      },
-
-      onPending: () => {
-        onFinishUi();
-        onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
-          idPesanan,
-          orderNumber: formattedOrderNumber,
-          midtransOrderId: orderId,
-          statusPesanan: 'Menunggu Pembayaran',
-          statusPembayaran: 'Menunggu Pembayaran',
-          snapToken,
-          catatan: payload.catatan,
-          totalBayar: authoritativeTotal,
-          totalHargaItem,
-          totalDiskon,
-          biayaOngkir,
-          kodeVoucher: payload.kodeVoucher,
-        });
-        showToast(
-          'Menunggu Pembayaran',
-          'Selesaikan pembayaran sesuai instruksi Midtrans agar pesanan segera diteruskan ke penjual.'
-        );
-      },
-
+      enabledPayments: getEnabledSnapPayments(paymentMethod, providerLabel),
+      onSuccess: perbaruiDariServer,
+      onPending: perbaruiDariServer,
+      onClose: () => perbaruiDariServer(),
       onError: () => {
         onFinishUi();
-        showToast(
-          'Pembayaran Gagal',
-          'Transaksi Midtrans dibatalkan atau gagal diproses. Pesanan tidak dikirim ke penjual.',
-          true
-        );
-      },
-
-      onClose: async () => {
-        // Cek apakah pembeli sudah sempat menyelesaikan pembayaran sebelum menutup popup Snap
-        try {
-          const statusRes = await cekStatusPembayaran(idPesanan);
-          const d = statusRes?.data;
-          if (d && d.statusPembayaran === 'Pembayaran Berhasil') {
-            onFinishUi();
-            onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
-              idPesanan,
-              orderNumber: formattedOrderNumber,
-              midtransOrderId: orderId,
-              statusPesanan: d.statusPesanan || 'Menunggu Konfirmasi Penjual',
-              statusPembayaran: 'Pembayaran Berhasil',
-              batasKonfirmasiAt: d.batasKonfirmasiAt || null,
-              snapToken,
-              catatan: payload.catatan,
-              totalBayar: authoritativeTotal,
-              totalHargaItem,
-              totalDiskon,
-              biayaOngkir,
-              kodeVoucher: payload.kodeVoucher,
-            });
-            showToast(
-              'Pembayaran Berhasil Diverifikasi!',
-              'Pesanan Anda telah masuk ke penjual untuk segera dikonfirmasi.'
-            );
-            return;
-          }
-        } catch {
-          // Abaikan jika status belum tersedia
-        }
-
-        onFinishUi();
-        onOrderSuccess(cart, authoritativeTotal, paymentMethod, providerLabel, {
-          idPesanan,
-          orderNumber: formattedOrderNumber,
-          midtransOrderId: orderId,
-          statusPesanan: 'Menunggu Pembayaran',
-          statusPembayaran: 'Menunggu Pembayaran',
-          snapToken,
-          catatan: payload.catatan,
-          totalBayar: authoritativeTotal,
-          totalHargaItem,
-          totalDiskon,
-          biayaOngkir,
-          kodeVoucher: payload.kodeVoucher,
-        });
-        showToast(
-          'Pembayaran Belum Selesai',
-          'Pesanan belum masuk ke penjual. Klik "Lanjutkan Pembayaran" di halaman status pesanan.'
-        );
+        showToast('Pembayaran Gagal', 'Periksa status pesanan sebelum mencoba pembayaran lagi.', true);
       },
     });
     return;

@@ -10,6 +10,7 @@ import {
   selesaikanPesananPembeli,
   kirimUlasan,
 } from '../services/apiClient';
+import { getEnabledSnapPayments, sudahLunas } from '../utils/pembayaranMidtrans';
 
 /**
  * Boundary Object: halaman_status_pesanan_pembeli
@@ -27,11 +28,12 @@ export type TrackingUiStatus =
   | 'diantar'
   | 'menunggu_konfirmasi_pembeli'
   | 'selesai'
+  | 'dibatalkan'
   | 'ditolak_cod'
   | 'auto_batal_10mnt';
 
 const buildLocalProgressBar = (status: TrackingUiStatus): TrackingProgressBar => {
-  if (status === 'auto_batal_10mnt' || status === 'ditolak_cod') {
+  if (status === 'auto_batal_10mnt' || status === 'ditolak_cod' || status === 'dibatalkan') {
     return {
       currentStage: 'Dibatalkan',
       progressPersen: 0,
@@ -92,14 +94,15 @@ const buildLocalProgressBar = (status: TrackingUiStatus): TrackingProgressBar =>
 
 const mapDbStatusToUi = (statusDb?: string, fallback?: OrderRecord['status']): TrackingUiStatus => {
   const s = String(statusDb || '').toLowerCase();
+  if (s === 'dibatalkan') return fallback === 'ditolak_cod' ? 'ditolak_cod' : 'dibatalkan';
   if (s.includes('batal')) return 'auto_batal_10mnt';
   if (s.includes('selesai')) return 'selesai';
   if (s.includes('menunggu konfirmasi pembeli')) return 'menunggu_konfirmasi_pembeli';
   if (s.includes('antar')) return 'diantar';
   if (s.includes('sedang disiapkan') || s.includes('diterima') || s.includes('disiapkan')) return 'dimasak';
-  if (s.includes('menunggu konfirmasi')) return 'menunggu_konfirmasi';
+  if (s === 'diproses' || s.includes('menunggu konfirmasi')) return 'menunggu_konfirmasi';
   if (s.includes('menunggu pembayaran')) return 'menunggu_pembayaran';
-  if (fallback === 'dibatalkan') return 'auto_batal_10mnt';
+  if (fallback === 'dibatalkan') return 'dibatalkan';
   return (fallback as TrackingUiStatus) || 'menunggu_konfirmasi';
 };
 
@@ -126,6 +129,10 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
   const [statusPembayaranLive, setStatusPembayaranLive] = useState<string>(
     currentOrder?.statusPembayaran || ''
   );
+  const [paymentExpiresAt, setPaymentExpiresAt] = useState<string | null>(
+    currentOrder?.paymentExpiresAt || null
+  );
+  const [paymentRemainingSecs, setPaymentRemainingSecs] = useState<number | null>(null);
   const [batasKonfirmasiAt, setBatasKonfirmasiAt] = useState<string | null>(
     currentOrder?.batasKonfirmasiAt || null
   );
@@ -143,6 +150,7 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
     currentOrder?.catatanPengantaran || null
   );
   const [checkingPayment, setCheckingPayment] = useState(false);
+  const [resumingPayment, setResumingPayment] = useState(false);
   const [isConfirmingReceipt, setIsConfirmingReceipt] = useState(false);
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
@@ -163,12 +171,19 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
     setOrderStatus(mapped);
     prevStatusRef.current = mapped;
     setStatusPembayaranLive(currentOrder.statusPembayaran || '');
+    setPaymentExpiresAt(currentOrder.paymentExpiresAt || null);
     setBatasKonfirmasiAt(currentOrder.batasKonfirmasiAt || null);
     setRemainingSecs(currentOrder.merchantTimerSeconds ?? 600);
     setProgressBar(currentOrder.progressBar || buildLocalProgressBar(mapped));
     setPodImageUrlLive(currentOrder.podImageUrl || null);
     setCatatanPengantaranLive(currentOrder.catatanPengantaran || null);
-  }, [currentOrder?.id, currentOrder?.idPesanan, currentOrder?.status, currentOrder?.statusPesananDb]);
+  }, [
+    currentOrder?.id,
+    currentOrder?.idPesanan,
+    currentOrder?.status,
+    currentOrder?.statusPesananDb,
+    currentOrder?.paymentExpiresAt,
+  ]);
 
   useEffect(() => {
     if (orderStatus === 'selesai' && focusReviewAfterConfirmationRef.current) {
@@ -182,8 +197,9 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
     (d: any) => {
       if (!d || !currentOrder) return;
 
-      const nextStatus = mapDbStatusToUi(d.statusPesanan);
+      const nextStatus = mapDbStatusToUi(d.statusPesanan, currentOrder.status);
       const prevStatus = prevStatusRef.current;
+      if (nextStatus === 'menunggu_pembayaran' && prevStatus !== 'menunggu_pembayaran') return;
       const nextProgressBar: TrackingProgressBar = d.progressBar || buildLocalProgressBar(nextStatus);
       const nextPodUrl = d.podImageUrl || d.buktiPengantaran?.pathFile || null;
       const nextCatatanBukti = d.buktiPengantaran?.catatanPengantaran || null;
@@ -191,6 +207,9 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
       setProgressBar(nextProgressBar);
       if (d.statusPembayaran) {
         setStatusPembayaranLive(d.statusPembayaran);
+      }
+      if (d.paymentExpiresAt !== undefined) {
+        setPaymentExpiresAt(d.paymentExpiresAt || null);
       }
       if (d.batasKonfirmasiAt !== undefined) {
         setBatasKonfirmasiAt(d.batasKonfirmasiAt);
@@ -205,7 +224,11 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
         setCatatanPengantaranLive(nextCatatanBukti);
       }
 
-      if (nextStatus !== prevStatus || (nextPodUrl && nextPodUrl !== currentOrder.podImageUrl)) {
+      if (
+        nextStatus !== prevStatus ||
+        (nextPodUrl && nextPodUrl !== currentOrder.podImageUrl) ||
+        (d.snapToken && d.snapToken !== currentOrder.snapToken)
+      ) {
         if (nextStatus !== prevStatus) {
           prevStatusRef.current = nextStatus;
           setOrderStatus(nextStatus);
@@ -241,16 +264,24 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
               'Batas waktu konfirmasi penjual 10 menit telah habis. Pesanan dibatalkan secara otomatis oleh sistem.',
               true
             );
+          } else if (nextStatus === 'dibatalkan') {
+            showToast(
+              d.statusPembayaran === 'Kadaluarsa' ? 'Pembayaran Kedaluwarsa' : 'Pesanan Dibatalkan',
+              'Pesanan dibatalkan. Waktu untuk melakukan pembayaran sudah lewat.',
+              true
+            );
           }
         }
 
         if (onUpdateOrder) {
           onUpdateOrder({
             ...currentOrder,
-            status: nextStatus === 'auto_batal_10mnt' ? 'auto_batal_10mnt' : (nextStatus as any),
+            status: nextStatus,
             statusPesananDb: d.statusPesanan,
+            snapToken: d.snapToken || currentOrder.snapToken,
             progressBar: nextProgressBar,
             statusPembayaran: d.statusPembayaran,
+            paymentExpiresAt: d.paymentExpiresAt ?? currentOrder.paymentExpiresAt,
             batasKonfirmasiAt: d.batasKonfirmasiAt,
             podImageUrl: nextPodUrl || currentOrder.podImageUrl,
             catatanPengantaran: nextCatatanBukti || currentOrder.catatanPengantaran,
@@ -286,14 +317,20 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
   useEffect(() => {
     if (!currentOrder?.idPesanan) return;
     const statusAwal = mapDbStatusToUi(currentOrder.statusPesananDb, currentOrder.status);
-    if (['selesai', 'ditolak_cod', 'auto_batal_10mnt'].includes(statusAwal)) return;
+    if (['selesai', 'dibatalkan', 'ditolak_cod', 'auto_batal_10mnt'].includes(statusAwal)) return;
 
     sinkronkanRef.current();
   }, [currentOrder?.idPesanan]);
 
+  useEffect(() => {
+    if (orderStatus !== 'menunggu_pembayaran') return;
+    const timer = setInterval(() => sinkronkanRef.current(), 15000);
+    return () => clearInterval(timer);
+  }, [currentOrder?.idPesanan, orderStatus]);
+
   // Event-driven push (SSE) dari tracking_pesanan_controller saat Penjual memperbarui status / unggah bukti
   // Hanya aktif selama pesanan masih berjalan (otomatis ditutup saat Selesai / Dibatalkan)
-  const isOrderTerminal = ['selesai', 'ditolak_cod', 'auto_batal_10mnt'].includes(orderStatus);
+  const isOrderTerminal = ['selesai', 'dibatalkan', 'ditolak_cod', 'auto_batal_10mnt'].includes(orderStatus);
   useEffect(() => {
     const idPesanan = currentOrder?.idPesanan;
     if (!idPesanan || isOrderTerminal || typeof EventSource === 'undefined') return;
@@ -337,38 +374,111 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
     return () => clearInterval(ticker);
   }, [orderStatus, batasKonfirmasiAt]);
 
+  useEffect(() => {
+    if (orderStatus !== 'menunggu_pembayaran' || !paymentExpiresAt) {
+      setPaymentRemainingSecs(null);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((new Date(paymentExpiresAt).getTime() - Date.now()) / 1000)
+      );
+      setPaymentRemainingSecs(remaining);
+    };
+    updateRemaining();
+    const ticker = setInterval(updateRemaining, 1000);
+    return () => clearInterval(ticker);
+  }, [orderStatus, paymentExpiresAt]);
+
   const formatTimer = (secs: number) => {
     const m = Math.floor(secs / 60);
     const s = secs % 60;
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
-  const handleLanjutkanPembayaranSnap = () => {
-    if (!currentOrder?.idPesanan || !currentOrder.snapToken || !window.snap) {
-      handlePeriksaStatusPembayaran();
-      return;
-    }
+  const formatPaymentTimer = (secs: number) => {
+    const hours = Math.floor(secs / 3600);
+    const minutes = Math.floor((secs % 3600) / 60);
+    const seconds = secs % 60;
+    return hours > 0
+      ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+      : `${minutes}:${String(seconds).padStart(2, '0')}`;
+  };
 
-    const idPesanan = currentOrder.idPesanan;
-    window.snap.pay(currentOrder.snapToken, {
-      onSuccess: async (result: unknown) => {
+  const handleLanjutkanPembayaranSnap = async () => {
+    if (!currentOrder?.idPesanan) return;
+    setResumingPayment(true);
+
+    try {
+      const response = await getStatusPesananTracking(currentOrder.idPesanan);
+      const latestOrder = response?.data;
+      if (latestOrder) {
+        terapkanDataTracking(latestOrder);
+      }
+
+      if (sudahLunas(latestOrder?.statusPembayaran)) {
+        showToast('Pembayaran Sudah Berhasil', 'Pesanan telah diperbarui dari server.');
+        return;
+      }
+      if (
+        latestOrder?.statusPesanan &&
+        latestOrder.statusPesanan !== 'Menunggu Pembayaran'
+      ) {
+        showToast(
+          'Pesanan Tidak Menunggu Pembayaran',
+          `Status pesanan saat ini: ${latestOrder.statusPesanan}.`
+        );
+        return;
+      }
+
+      const snapToken = latestOrder?.snapToken || currentOrder.snapToken;
+      if (!snapToken) {
+        showToast(
+          'Pembayaran Tidak Tersedia',
+          'Token pembayaran belum tersedia. Periksa status pembayaran atau muat ulang halaman.',
+          true
+        );
+        return;
+      }
+      if (!window.snap) {
+        showToast('Pembayaran Belum Siap', 'Layanan pembayaran belum dimuat. Coba lagi sebentar.', true);
+        return;
+      }
+
+      const idPesanan = currentOrder.idPesanan;
+      const verifikasiSnap = async (result: unknown) => {
         try {
           await konfirmasiPembayaranSelesai(idPesanan, result);
-          await sinkronkanStatusDariServer();
         } catch (err) {
-          console.error('Gagal konfirmasi pembayaran:', err);
+          console.warn('Status pembayaran belum terverifikasi:', err);
         }
-      },
-      onPending: () => {
-        showToast('Menunggu Pembayaran', 'Selesaikan pembayaran sesuai instruksi Midtrans.');
-      },
-      onError: () => {
-        showToast('Pembayaran Gagal', 'Transaksi Midtrans gagal atau dibatalkan.', true);
-      },
-      onClose: () => {
-        sinkronkanStatusDariServer();
-      },
-    });
+        await sinkronkanStatusDariServer();
+      };
+      window.snap.pay(snapToken, {
+        enabledPayments: getEnabledSnapPayments(
+          currentOrder.paymentMethod,
+          currentOrder.selectedProvider || ''
+        ),
+        onSuccess: verifikasiSnap,
+        onPending: verifikasiSnap,
+        onError: () => {
+          showToast('Pembayaran Gagal', 'Transaksi Midtrans gagal atau dibatalkan.', true);
+        },
+        onClose: () => {
+          sinkronkanStatusDariServer();
+        },
+      });
+    } catch (error) {
+      showToast(
+        'Gagal Melanjutkan Pembayaran',
+        error instanceof Error ? error.message : 'Tidak dapat memuat ulang data pembayaran.',
+        true
+      );
+    } finally {
+      setResumingPayment(false);
+    }
   };
 
   const handlePeriksaStatusPembayaran = async () => {
@@ -376,12 +486,12 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
     setCheckingPayment(true);
     try {
       const res = await cekStatusPembayaran(currentOrder.idPesanan);
-      if (res?.data?.statusPembayaran === 'Pembayaran Berhasil') {
+      if (sudahLunas(res?.data?.statusPembayaran)) {
         await sinkronkanStatusDariServer();
       } else {
         showToast(
           'Status Pembayaran',
-          `Status saat ini: ${res?.data?.statusPembayaran || 'Menunggu Pembayaran'}. Selesaikan pembayaran di Midtrans terlebih dahulu.`
+          `Status saat ini: ${res?.data?.statusPembayaran || 'Menunggu Pembayaran'}. Jika saldo sudah terpotong, jangan membayar ulang.`
         );
       }
     } catch {
@@ -473,55 +583,6 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
   const restaurantName = order.items?.[0]?.restaurant || 'Mitra MakanDulu';
   const effectivePodPhoto = podImageUrlLive || order.podImageUrl || POD_PHOTO_URL;
   const hasRealUploadedProof = Boolean(podImageUrlLive && podImageUrlLive !== POD_PHOTO_URL);
-
-  const steps = [
-    {
-      id: 'pembayaran',
-      label: isCOD
-        ? 'Pesanan COD Diteruskan ke Penjual'
-        : orderStatus === 'menunggu_pembayaran'
-        ? 'Menunggu Pembayaran Non-COD'
-        : 'Pembayaran Non-COD Berhasil (Lunas)',
-      time: order.orderTime || 'Baru saja',
-      done: orderStatus !== 'menunggu_pembayaran',
-    },
-    {
-      id: 'masak',
-      label:
-        orderStatus === 'menunggu_konfirmasi'
-          ? 'Menunggu Penjual Klik "Terima Pesanan"'
-          : orderStatus === 'auto_batal_10mnt'
-          ? 'Tidak Dikonfirmasi Penjual (10 Menit Habis)'
-          : 'Diterima Penjual & Sedang Disiapkan',
-      time: orderStatus === 'menunggu_konfirmasi' ? `Timer: ${formatTimer(remainingSecs)}` : '-',
-      done: ['dimasak', 'diantar', 'menunggu_konfirmasi_pembeli', 'selesai', 'ditolak_cod'].includes(orderStatus),
-    },
-    {
-      id: 'diantar',
-      label:
-        orderStatus === 'menunggu_konfirmasi_pembeli'
-          ? 'Pesanan Tiba • Bukti Pengantaran Diunggah'
-          : 'Kurir Menuju Alamat Anda',
-      time:
-        orderStatus === 'diantar'
-          ? 'Sedang Diantar'
-          : orderStatus === 'menunggu_konfirmasi_pembeli'
-          ? 'Menunggu Konfirmasi Pembeli'
-          : '-',
-      done: ['diantar', 'menunggu_konfirmasi_pembeli', 'selesai', 'ditolak_cod'].includes(orderStatus),
-    },
-    {
-      id: 'selesai',
-      label:
-        orderStatus === 'ditolak_cod'
-          ? 'Pesanan Ditolak oleh Pembeli (COD)'
-          : orderStatus === 'auto_batal_10mnt'
-          ? 'Dibatalkan Otomatis oleh Sistem'
-          : 'Pesanan Tiba & Diterima Pembeli (Selesai)',
-      time: orderStatus === 'selesai' ? 'Selesai' : '-',
-      done: ['selesai', 'ditolak_cod', 'auto_batal_10mnt'].includes(orderStatus),
-    },
-  ];
 
   const handleConfirmRejectCOD = async () => {
     const reasonText =
@@ -615,14 +676,14 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
     if (orderStatus === 'menunggu_pembayaran') {
       return (
         <span className="px-2.5 py-0.5 rounded-full bg-[#ffddb8] text-[#825100] text-xs font-bold animate-pulse">
-          Menunggu Pembayaran ({statusPembayaranLive || 'Midtrans'})
+          Menunggu Pembayaran
         </span>
       );
     }
     if (orderStatus === 'menunggu_konfirmasi') {
       return (
         <span className="px-2.5 py-0.5 rounded-full bg-[#ffddb8] text-[#a33900] text-xs font-bold animate-pulse">
-          Menunggu Konfirmasi Penjual • {formatTimer(remainingSecs)}
+          {statusPembayaranLive === 'settlement' ? 'Diproses' : 'Menunggu Konfirmasi Penjual'} • {formatTimer(remainingSecs)}
         </span>
       );
     }
@@ -644,6 +705,13 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
       return (
         <span className="px-2.5 py-0.5 rounded-full bg-[#ffdad6] text-[#ba1a1a] text-xs font-bold">
           Dibatalkan Otomatis
+        </span>
+      );
+    }
+    if (orderStatus === 'dibatalkan') {
+      return (
+        <span className="px-2.5 py-0.5 rounded-full bg-[#ffdad6] text-[#ba1a1a] text-xs font-bold">
+          Pesanan Dibatalkan
         </span>
       );
     }
@@ -673,6 +741,16 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
       {/* Title & Status Header (Boundary: halaman_status_pesanan_pembeli) */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-[#dee8ff]">
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onNavigateToCatalog}
+            className="px-3 py-2 rounded-xl bg-white hover:bg-[#f0f3ff] border border-[#dee8ff] text-[#5a4138] flex items-center gap-1"
+            title="Kembali ke katalog"
+            aria-label="Kembali ke katalog"
+          >
+            <span className="material-symbols-outlined text-xl">arrow_back</span>
+            <span className="text-xs font-bold">Kembali</span>
+          </button>
           <div className="w-12 h-12 rounded-2xl bg-[#ffdbce] text-[#a33900] flex items-center justify-center font-bold text-xl shadow-xs">
             <span className="material-symbols-outlined text-2xl">
               {orderStatus === 'dimasak'
@@ -877,24 +955,33 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
             </div>
             <div>
               <h2 className="text-base font-extrabold text-[#9a3412]">
-                Menunggu Penyelesaian Pembayaran Midtrans
+                Menunggu Penyelesaian Pembayaran
               </h2>
               <p className="text-xs text-[#5a4138] mt-1 leading-relaxed">
                 Pesanan dengan metode <strong>{order.selectedProvider || 'Non-COD'}</strong> belum diteruskan ke penjual sebelum Anda menyelesaikan pembayaran.
+              </p>
+              <p className="text-xs text-[#9a3412] mt-2 font-semibold" aria-live="polite">
+                {paymentRemainingSecs === null
+                  ? 'Memuat batas waktu pembayaran...'
+                  : paymentRemainingSecs > 0
+                  ? `Sisa waktu pembayaran: ${formatPaymentTimer(paymentRemainingSecs)}`
+                  : 'Batas waktu pembayaran tercapai. Status pesanan sedang diperbarui.'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            {currentOrder?.snapToken && (
-              <button
-                type="button"
-                onClick={handleLanjutkanPembayaranSnap}
-                className="px-4 py-2.5 bg-[#a33900] hover:bg-[#cc4900] text-white text-xs font-bold rounded-xl shadow-md transition-all"
-              >
-                Lanjutkan Pembayaran
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleLanjutkanPembayaranSnap}
+              disabled={
+                resumingPayment ||
+                (paymentRemainingSecs !== null && paymentRemainingSecs <= 0)
+              }
+              className="px-4 py-2.5 bg-[#a33900] hover:bg-[#cc4900] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl shadow-md transition-all"
+            >
+              {resumingPayment ? 'Memuat Pembayaran...' : 'Lanjutkan Pembayaran'}
+            </button>
             <button
               type="button"
               disabled={checkingPayment}
@@ -987,6 +1074,36 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
         </div>
       )}
 
+      {orderStatus === 'dibatalkan' && (
+        <div className="my-6 p-6 rounded-3xl bg-[#ffdad6] border-2 border-[#ffb4ab] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#ba1a1a] text-white flex items-center justify-center shrink-0 shadow-sm">
+              <span className="material-symbols-outlined text-2xl">event_busy</span>
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-[#ba1a1a]">
+                {statusPembayaranLive === 'Kadaluarsa'
+                  ? 'Batas Pembayaran Terlewati'
+                  : 'Pembayaran Dibatalkan'}
+              </h2>
+              <p className="text-xs text-[#111c2d] font-semibold mt-1">
+                Pesanan dibatalkan. Waktu pembayaran melewati batas.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (onOrderCompleted) onOrderCompleted(order.id);
+              onNavigateToCatalog();
+            }}
+            className="px-5 py-2.5 bg-[#ba1a1a] hover:bg-[#93000a] text-white text-xs font-bold rounded-xl shadow-md transition-all shrink-0"
+          >
+            Kembali ke Katalog
+          </button>
+        </div>
+      )}
+
       {/* Banner if Order is Rejected via COD */}
       {orderStatus === 'ditolak_cod' && (
         <div className="my-6 p-6 rounded-3xl bg-[#ffdad6] border-2 border-[#ffb4ab] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in">
@@ -1063,8 +1180,10 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
                   ? 'Pengantaran dibatalkan (Pesanan ditolak)'
                   : orderStatus === 'auto_batal_10mnt'
                   ? 'Dibatalkan Otomatis (Batas 10 Menit Habis)'
+                  : orderStatus === 'dibatalkan'
+                  ? 'Pesanan dibatalkan karena pembayaran'
                   : orderStatus === 'menunggu_pembayaran'
-                  ? 'Menunggu pembayaran Midtrans selesai'
+                  ? 'Menunggu pembayaran selesai'
                   : orderStatus === 'menunggu_konfirmasi'
                   ? 'Pesanan menunggu konfirmasi Penjual'
                   : orderStatus === 'dimasak'
@@ -1093,7 +1212,7 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
               <div className={`flex flex-col items-center ${orderStatus === 'diantar' ? 'animate-bounce' : ''}`}>
                 <div
                   className={`w-12 h-12 rounded-full text-white flex items-center justify-center shadow-xl border-3 border-white ring-4 ${
-                    orderStatus === 'ditolak_cod' || orderStatus === 'auto_batal_10mnt'
+                    orderStatus === 'ditolak_cod' || orderStatus === 'auto_batal_10mnt' || orderStatus === 'dibatalkan'
                       ? 'bg-[#ba1a1a] ring-[#ba1a1a]/25'
                       : orderStatus === 'dimasak' || orderStatus === 'selesai'
                       ? 'bg-[#006c49] ring-[#006c49]/25'
@@ -1103,7 +1222,7 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
                   }`}
                 >
                   <span className="material-symbols-outlined text-xl">
-                    {orderStatus === 'ditolak_cod' || orderStatus === 'auto_batal_10mnt'
+                    {orderStatus === 'ditolak_cod' || orderStatus === 'auto_batal_10mnt' || orderStatus === 'dibatalkan'
                       ? 'cancel'
                       : orderStatus === 'dimasak'
                       ? 'soup_kitchen'
@@ -1118,7 +1237,7 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
                 </div>
                 <span
                   className={`text-[11px] font-bold text-white px-2 py-0.5 rounded-full shadow-sm mt-1 ${
-                    orderStatus === 'ditolak_cod' || orderStatus === 'auto_batal_10mnt'
+                    orderStatus === 'ditolak_cod' || orderStatus === 'auto_batal_10mnt' || orderStatus === 'dibatalkan'
                       ? 'bg-[#ba1a1a]'
                       : orderStatus === 'dimasak' || orderStatus === 'selesai'
                       ? 'bg-[#006c49]'
@@ -1131,6 +1250,8 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
                     ? 'Retur ke Resto'
                     : orderStatus === 'auto_batal_10mnt'
                     ? 'Batal Otomatis'
+                    : orderStatus === 'dibatalkan'
+                    ? 'Pesanan Dibatalkan'
                     : orderStatus === 'menunggu_pembayaran'
                     ? 'Belum Bayar'
                     : orderStatus === 'menunggu_konfirmasi'
@@ -1194,84 +1315,6 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
             </div>
           </div>
 
-          {/* Progress Timeline */}
-          <div className="bg-white p-6 rounded-3xl shadow-sm border border-[#dee8ff]">
-            <h2 className="text-sm font-bold text-[#111c2d] mb-4">
-              Status Perjalanan Makanan
-            </h2>
-            <div className="space-y-4">
-              {steps.map((step, idx) => (
-                <div key={step.id} className="flex items-start gap-3">
-                  <div className="flex flex-col items-center">
-                    <div
-                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
-                        (orderStatus === 'ditolak_cod' || orderStatus === 'auto_batal_10mnt') && idx === steps.length - 1
-                          ? 'bg-[#ba1a1a] text-white'
-                          : step.done
-                          ? 'bg-[#006c49] text-white'
-                          : 'bg-[#f0f3ff] text-[#5a4138] border border-[#dee8ff]'
-                      }`}
-                    >
-                      {(orderStatus === 'ditolak_cod' || orderStatus === 'auto_batal_10mnt') && idx === steps.length - 1
-                        ? '✕'
-                        : step.done
-                        ? '✓'
-                        : idx + 1}
-                    </div>
-                    {idx < steps.length - 1 && (
-                      <div
-                        className={`w-0.5 h-8 my-1 ${
-                          step.done ? 'bg-[#006c49]' : 'bg-[#dee8ff]'
-                        }`}
-                      ></div>
-                    )}
-                  </div>
-                  <div className="flex-1 flex justify-between items-center pt-0.5">
-                    <span
-                      className={`text-xs ${
-                        (orderStatus === 'ditolak_cod' || orderStatus === 'auto_batal_10mnt') && idx === steps.length - 1
-                          ? 'font-bold text-[#ba1a1a]'
-                          : step.done
-                          ? 'font-bold text-[#111c2d]'
-                          : 'text-[#5a4138]'
-                      }`}
-                    >
-                      {step.label}
-                    </span>
-                    <span className="text-[11px] font-mono text-[#5a4138]">{step.time}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Proof of Delivery (POD) thumbnail */}
-            {(orderStatus === 'menunggu_konfirmasi_pembeli' || orderStatus === 'selesai') && effectivePodPhoto && (
-              <div className="mt-6 p-4 rounded-2xl bg-[#f0f3ff] border border-[#dee8ff] flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={effectivePodPhoto}
-                    alt="Bukti Pengantaran (POD)"
-                    className="w-14 h-14 rounded-xl object-cover border border-[#dee8ff]"
-                  />
-                  <div>
-                    <span className="text-xs font-bold text-[#111c2d] block">
-                      Bukti Foto Serah Terima (POD)
-                    </span>
-                    <span className="text-[11px] text-[#5a4138]">
-                      {catatanPengantaranLive || 'Diunggah oleh penjual sebagai bukti pesanan telah tiba'}
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsPodModalOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-white text-[#a33900] text-xs font-bold hover:bg-[#dee8ff] border border-[#dee8ff] shrink-0"
-                >
-                  Lihat Foto
-                </button>
-              </div>
-            )}
-          </div>
         </div>
 
         {/* Right Column: Order Details & Actions */}

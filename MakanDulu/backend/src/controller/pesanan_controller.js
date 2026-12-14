@@ -3,6 +3,8 @@
 const db = require('../config/db');
 const timerController = require('./timer_controller');
 const layananNotifikasi = require('../services/layanan_notifikasi');
+const { sinkronkanPembayaran } = require('../services/sinkronisasi_pembayaran');
+const { sudahLunas, menungguPenjual, nomorPesanan } = require('../services/status_pembayaran');
 const konfirmasiPesananController = require('./konfirmasi_pesanan_controller');
 const {
   kembalikanStokPesanan,
@@ -64,7 +66,7 @@ const autoCancelPesanan = async (idPesanan) => {
     const pesanan = rows[0];
 
     // Hanya batalkan otomatis jika masih menunggu konfirmasi penjual
-    if (pesanan.statusPesanan !== 'Menunggu Konfirmasi Penjual') {
+    if (!menungguPenjual(pesanan.statusPesanan)) {
       await connection.commit();
       transactionStarted = false;
       transactionFinished = true;
@@ -75,7 +77,7 @@ const autoCancelPesanan = async (idPesanan) => {
     const [updateRes] = await connection.execute(
       `UPDATE Pesanan
        SET statusPesanan = 'Dibatalkan Otomatis'
-       WHERE idPesanan = ? AND statusPesanan = 'Menunggu Konfirmasi Penjual'`,
+       WHERE idPesanan = ? AND statusPesanan IN ('Menunggu Konfirmasi Penjual', 'diproses')`,
       [id]
     );
 
@@ -88,7 +90,7 @@ const autoCancelPesanan = async (idPesanan) => {
 
     const isNonCodPaid =
       !isMetodeCOD(pesanan.metodePembayaran) &&
-      pesanan.statusPembayaran === 'Pembayaran Berhasil';
+      sudahLunas(pesanan.statusPembayaran);
     if (!isNonCodPaid) {
       await kembalikanStokPesanan(connection, id);
     }
@@ -171,7 +173,7 @@ const tolakPesananPenjual = async (req, res) => {
       transactionStarted = false;
       return res.status(403).json({ success: false, message: 'Pesanan ini bukan milik toko Anda.' });
     }
-    if (pesanan.statusPesanan !== 'Menunggu Konfirmasi Penjual') {
+    if (!menungguPenjual(pesanan.statusPesanan)) {
       await connection.rollback();
       transactionStarted = false;
       return res.status(409).json({
@@ -183,7 +185,7 @@ const tolakPesananPenjual = async (req, res) => {
     const [updatePesanan] = await connection.execute(
       `UPDATE Pesanan
        SET statusPesanan = 'Dibatalkan'
-       WHERE idPesanan = ? AND statusPesanan = 'Menunggu Konfirmasi Penjual'`,
+       WHERE idPesanan = ? AND statusPesanan IN ('Menunggu Konfirmasi Penjual', 'diproses')`,
       [idPesanan]
     );
     if (updatePesanan.affectedRows !== 1) {
@@ -289,7 +291,7 @@ const konfirmasi_pesanan = async (req, res) => {
 
     // Cek syarat metode pembayaran bukan COD wajib sudah lunas sebelum bisa dikonfirmasi
     const isCod = isMetodeCOD(pesanan.metodePembayaran);
-    if (!isCod && pesanan.statusPembayaran !== 'Pembayaran Berhasil') {
+    if (!isCod && !sudahLunas(pesanan.statusPembayaran)) {
       return res.status(400).json({
         success: false,
         message: 'Pesanan non-COD belum menyelesaikan pembayaran dan belum dapat dikonfirmasi.',
@@ -313,7 +315,7 @@ const konfirmasi_pesanan = async (req, res) => {
       });
     }
 
-    if (pesanan.statusPesanan !== 'Menunggu Konfirmasi Penjual') {
+    if (!menungguPenjual(pesanan.statusPesanan)) {
       return res.status(400).json({
         success: false,
         message: `Pesanan berada di status "${pesanan.statusPesanan}" dan tidak menunggu konfirmasi.`,
@@ -329,7 +331,7 @@ const konfirmasi_pesanan = async (req, res) => {
         `UPDATE Pesanan
          SET statusPesanan = 'Sedang Disiapkan',
              dikonfirmasiAt = NOW()
-         WHERE idPesanan = ? AND statusPesanan = 'Menunggu Konfirmasi Penjual'`,
+         WHERE idPesanan = ? AND statusPesanan IN ('Menunggu Konfirmasi Penjual', 'diproses')`,
         [idPesanan]
       );
       if (updateResult.affectedRows === 0) {
@@ -410,12 +412,12 @@ const getPesananPenjual = async (req, res) => {
        FROM Pesanan p
        LEFT JOIN Pembayaran b ON p.idPesanan = b.idPesanan
        WHERE p.idPenjual = ?
-         AND p.statusPesanan = 'Menunggu Konfirmasi Penjual'
+         AND p.statusPesanan IN ('Menunggu Konfirmasi Penjual', 'diproses')
          AND p.batasKonfirmasiAt IS NOT NULL
          AND p.batasKonfirmasiAt <= NOW()
          AND (
            (UPPER(COALESCE(b.metodePembayaran, '')) NOT LIKE '%NON-COD%' AND UPPER(COALESCE(b.metodePembayaran, '')) LIKE '%COD%')
-           OR b.statusPembayaran = 'Pembayaran Berhasil'
+           OR b.statusPembayaran IN ('Pembayaran Berhasil', 'settlement')
          )`,
       [idPenjual]
     );
@@ -429,7 +431,7 @@ const getPesananPenjual = async (req, res) => {
               p.catatan, p.statusPesanan, p.batasKonfirmasiAt,
               GREATEST(0, COALESCE(TIMESTAMPDIFF(SECOND, NOW(), p.batasKonfirmasiAt), 0)) AS sisaDetikDb,
               p.dikonfirmasiAt, p.totalHarga, p.totalDiskon,
-              b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.tanggalPembayaran,
+              b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.tanggalPembayaran, b.midtransOrderId, b.midtransTransactionId,
               pemb.nama AS namaPembeli, pemb.nomorTelepon AS teleponPembeli,
               bp.pathFile AS buktiPathFile, bp.catatanPengantaran AS buktiCatatanPengantaran, bp.diunggahPada AS buktiDiunggahPada
        FROM Pesanan p
@@ -437,10 +439,20 @@ const getPesananPenjual = async (req, res) => {
        LEFT JOIN Pembeli pemb ON p.idPembeli = pemb.idPembeli
        LEFT JOIN bukti_pengantaran bp ON p.idPesanan = bp.idPesanan
        WHERE p.idPenjual = ?
-         AND p.statusPesanan <> 'Menunggu Pembayaran'
          AND (
-           (UPPER(COALESCE(b.metodePembayaran, '')) NOT LIKE '%NON-COD%' AND UPPER(COALESCE(b.metodePembayaran, '')) LIKE '%COD%')
-           OR b.statusPembayaran = 'Pembayaran Berhasil'
+           (
+             p.statusPesanan = 'Menunggu Pembayaran'
+             AND b.statusPembayaran = 'Menunggu Pembayaran'
+             AND UPPER(COALESCE(b.metodePembayaran, '')) NOT LIKE '%COD%'
+             AND UPPER(COALESCE(b.metodePembayaran, '')) NOT LIKE '%TUNAI%'
+           )
+           OR (
+             p.statusPesanan <> 'Menunggu Pembayaran'
+             AND (
+               (UPPER(COALESCE(b.metodePembayaran, '')) NOT LIKE '%NON-COD%' AND UPPER(COALESCE(b.metodePembayaran, '')) LIKE '%COD%')
+               OR b.statusPembayaran IN ('Pembayaran Berhasil', 'settlement')
+             )
+           )
          )
        ORDER BY p.idPesanan DESC`,
       [idPenjual]
@@ -477,21 +489,40 @@ const getPesananPenjual = async (req, res) => {
       });
     }
 
-    const mapped = pesananRows.map((p) => {
+    const mapped = (await Promise.all(pesananRows.map(async (p) => {
+      let paymentExpiresAt = null;
+      if (
+        p.statusPesanan === 'Menunggu Pembayaran' &&
+        p.statusPembayaran === 'Menunggu Pembayaran' &&
+        p.midtransOrderId
+      ) {
+        try {
+          const hasil = await sinkronkanPembayaran(p);
+          if (hasil.statusPesanan === 'Dibatalkan') return null;
+          Object.assign(p, hasil);
+          paymentExpiresAt = hasil.paymentExpiresAt || null;
+        } catch (error) {
+          console.warn(
+            `[pesanan_controller.getPesananPenjual] Gagal memeriksa pembayaran #${p.idPesanan}:`,
+            error.message
+          );
+        }
+      }
+
       const isCod = isMetodeCOD(p.metodePembayaran);
       const remainingSeconds =
-        p.statusPesanan === 'Menunggu Konfirmasi Penjual'
+        menungguPenjual(p.statusPesanan)
           ? timerController.getSisaDetik(p.idPesanan, p.sisaDetikDb)
           : 0;
       const batasIsoUtc =
-        p.statusPesanan === 'Menunggu Konfirmasi Penjual' && p.batasKonfirmasiAt
+        menungguPenjual(p.statusPesanan) && p.batasKonfirmasiAt
           ? new Date(Date.now() + remainingSeconds * 1000).toISOString()
           : null;
 
       return {
         id: `ord-${p.idPesanan}`,
         idPesanan: p.idPesanan,
-        orderNumber: `MKD-${String(p.idPesanan).padStart(5, '0')}`,
+        orderNumber: p.midtransOrderId || nomorPesanan(p.idPesanan),
         customerName: p.namaPembeli || 'Pelanggan MakanDulu',
         customerPhone: p.teleponPembeli || '-',
         customerAddress: p.alamatPengantaran || '',
@@ -500,6 +531,10 @@ const getPesananPenjual = async (req, res) => {
         totalPrice: Number(p.totalHarga),
         discount: Number(p.totalDiskon || 0),
         remainingSeconds,
+        paymentExpiresAt,
+        paymentRemainingSeconds: paymentExpiresAt
+          ? Math.max(0, Math.floor((new Date(paymentExpiresAt).getTime() - Date.now()) / 1000))
+          : null,
         batasKonfirmasiAt: batasIsoUtc,
         statusPesanan: p.statusPesanan,
         podImageUrl: p.buktiPathFile || null,
@@ -509,7 +544,9 @@ const getPesananPenjual = async (req, res) => {
         statusPembayaran: p.statusPembayaran || 'Menunggu Pembayaran',
         paymentType: isCod
           ? 'COD (Bayar Tunai di Tempat)'
-          : `${p.metodePembayaran || 'Non-COD'} (Lunas)`,
+          : sudahLunas(p.statusPembayaran)
+          ? `${p.metodePembayaran || 'Non-COD'} (Lunas)`
+          : `${p.metodePembayaran || 'Non-COD'} (Menunggu Pembayaran)`,
         isCOD: isCod,
         orderTime: p.tanggalPemesanan
           ? new Date(p.tanggalPemesanan).toLocaleTimeString('id-ID', {
@@ -519,7 +556,7 @@ const getPesananPenjual = async (req, res) => {
           : '',
         tanggalPemesanan: p.tanggalPemesanan,
       };
-    });
+    }))).filter(Boolean);
 
     return res.status(200).json({
       success: true,
@@ -687,17 +724,17 @@ const getPesananAktifPembeli = async (req, res) => {
               p.catatan, p.statusPesanan, p.batasKonfirmasiAt,
               TIMESTAMPDIFF(SECOND, NOW(), p.batasKonfirmasiAt) AS sisaDetikDb,
               p.dikonfirmasiAt, p.totalHarga, p.totalDiskon, p.kodeVoucher,
-              b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.midtransOrderId,
+              b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.midtransOrderId, b.midtransTransactionId,
               penj.namaToko, penj.alamatToko
        FROM Pesanan p
        LEFT JOIN Pembayaran b ON p.idPesanan = b.idPesanan
        LEFT JOIN Penjual penj ON p.idPenjual = penj.idPenjual
        WHERE p.idPembeli = ?
          AND (
-           p.statusPesanan IN ('Menunggu Pembayaran', 'Menunggu Konfirmasi Penjual', 'Pesanan Diterima oleh Penjual', 'Sedang Disiapkan', 'Pesanan Disiapkan', 'Sedang Diantar', 'Pesanan Diantar', 'Menunggu Konfirmasi Pembeli')
+           p.statusPesanan IN ('Menunggu Pembayaran', 'diproses', 'Menunggu Konfirmasi Penjual', 'Pesanan Diterima oleh Penjual', 'Sedang Disiapkan', 'Pesanan Disiapkan', 'Sedang Diantar', 'Pesanan Diantar', 'Menunggu Konfirmasi Pembeli')
            OR (p.statusPesanan = 'Dibatalkan Otomatis' AND p.tanggalPemesanan >= DATE_SUB(NOW(), INTERVAL 30 MINUTE))
          )
-       ORDER BY p.idPesanan DESC
+       ORDER BY p.statusPesanan IN ('Menunggu Pembayaran', 'Dibatalkan Otomatis'), p.idPesanan DESC
        LIMIT 1`,
       [idPembeli]
     );
@@ -707,9 +744,10 @@ const getPesananAktifPembeli = async (req, res) => {
     }
 
     const p = rows[0];
+    Object.assign(p, await sinkronkanPembayaran(p));
     // Lazy auto-cancel jika sudah lewat deadline (berdasarkan jam MySQL)
     if (
-      p.statusPesanan === 'Menunggu Konfirmasi Penjual' &&
+      menungguPenjual(p.statusPesanan) &&
       p.batasKonfirmasiAt &&
       Number(p.sisaDetikDb ?? 0) <= 0
     ) {
@@ -727,11 +765,11 @@ const getPesananAktifPembeli = async (req, res) => {
     );
 
     const remainingSeconds =
-      p.statusPesanan === 'Menunggu Konfirmasi Penjual'
+      menungguPenjual(p.statusPesanan)
         ? timerController.getSisaDetik(p.idPesanan, Math.max(0, Number(p.sisaDetikDb ?? 0)))
         : 0;
     const batasIsoUtc =
-      p.statusPesanan === 'Menunggu Konfirmasi Penjual' && p.batasKonfirmasiAt
+      menungguPenjual(p.statusPesanan) && p.batasKonfirmasiAt
         ? new Date(Date.now() + remainingSeconds * 1000).toISOString()
         : null;
 
@@ -740,7 +778,7 @@ const getPesananAktifPembeli = async (req, res) => {
       data: {
         ...p,
         batasKonfirmasiAt: batasIsoUtc,
-        orderNumber: `MKD-${String(p.idPesanan).padStart(5, '0')}`,
+        orderNumber: p.midtransOrderId || nomorPesanan(p.idPesanan),
         remainingSeconds,
         items,
       },

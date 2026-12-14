@@ -57,8 +57,8 @@ const kirimNotifikasiPesananMasuk = async ({
   totalHarga = 0,
   metodePembayaran = 'Midtrans',
   isLunas = true,
+  orderNumber = formatOrderNumber(idPesanan),
 }) => {
-  const orderNumber = formatOrderNumber(idPesanan);
   const statusBayarLabel = isLunas ? `Lunas (${metodePembayaran})` : `COD (${metodePembayaran})`;
   return await simpanNotifikasi({
     penerimaRole: 'Penjual',
@@ -172,6 +172,27 @@ const kirimNotifikasiPesananDitolak = async ({
   return { notifPembeli, notifPenjual };
 };
 
+const kirimNotifikasiPembayaranDibatalkan = async ({
+  idPesanan,
+  idPembeli,
+  statusPembayaran,
+}) => {
+  const orderNumber = formatOrderNumber(idPesanan);
+  const kadaluarsa = statusPembayaran === 'Kadaluarsa';
+  return await simpanNotifikasi({
+    penerimaRole: 'Pembeli',
+    idPenerima: idPembeli,
+    idPesanan,
+    judul: kadaluarsa
+      ? `Pembayaran Pesanan #${orderNumber} Kedaluwarsa`
+      : `Pembayaran Pesanan #${orderNumber} Dibatalkan`,
+    pesan: kadaluarsa
+      ? `Batas waktu pembayaran pesanan #${orderNumber} telah habis. Pesanan dibatalkan dan stok serta kuota voucher telah dikembalikan jika digunakan.`
+      : `Pembayaran pesanan #${orderNumber} dibatalkan. Pesanan dibatalkan dan stok serta kuota voucher telah dikembalikan jika digunakan.`,
+    tipe: kadaluarsa ? 'pembayaran_kadaluarsa' : 'pembayaran_dibatalkan',
+  });
+};
+
 /**
  * Sequence Diagram Unggah Bukti Pengantaran:
  * form_bukti_pengantaran_controller -> layanan_notifikasi: Kirim notifikasi status pesanan saat ini (Menunggu Konfirmasi Pembeli)
@@ -281,6 +302,7 @@ module.exports = {
   kirimNotifikasiPesananSelesai,
   kirimNotifikasiPembatalanOtomatis,
   kirimNotifikasiPesananDitolak,
+  kirimNotifikasiPembayaranDibatalkan,
   ambilNotifikasi,
   tandaiNotifikasiDibaca,
 };

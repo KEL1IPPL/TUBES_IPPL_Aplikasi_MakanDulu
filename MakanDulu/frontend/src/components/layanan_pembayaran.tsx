@@ -61,7 +61,7 @@ const LayananPembayaran: React.FC<LayananPembayaranProps> = ({
       </div>
 
       <p className="text-[11px] text-[#5a4138] leading-relaxed">
-        Boundary ini menghubungkan aplikasi ke gateway perbankan nasional (BCA/BNI/Mandiri VA) serta ekosistem e-wallet (GoPay, DANA, OVO) untuk menjamin keabsahan transaksi instan dan validasi COD.
+        Boundary ini menghubungkan aplikasi ke GoPay, DANA, OVO, QRIS, Virtual Account BCA/BNI/Mandiri, serta memvalidasi transaksi COD.
       </p>
 
       {lastTransaction && (

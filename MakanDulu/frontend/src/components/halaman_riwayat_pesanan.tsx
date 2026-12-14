@@ -6,6 +6,7 @@ import apiClient from '../services/apiClient';
 export interface HalamanRiwayatPesananProps {
   orderHistory?: OrderRecord[];
   onReorder?: (order: any) => void;
+  onViewOrder?: (idPesanan: number) => Promise<void> | void;
   onBackToCatalog: () => void;
   showToast: (title: string, message: string, isError?: boolean) => void;
   onReviewSubmitted?: (rekapRating?: any) => void;
@@ -14,6 +15,7 @@ export interface HalamanRiwayatPesananProps {
 const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
   orderHistory = [],
   onReorder,
+  onViewOrder,
   onBackToCatalog,
   showToast,
   onReviewSubmitted
@@ -28,6 +30,7 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
   const [pesananDiulas, setPesananDiulas] = useState<any | null>(null);
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [loadingReviewContextId, setLoadingReviewContextId] = useState<number | null>(null);
+  const [loadingDetailId, setLoadingDetailId] = useState<number | null>(null);
 
   // Ambil data riwayat pesanan dari database hanya saat halaman dimuat / di-refresh
   const muatRiwayatDariDb = useCallback(async () => {
@@ -225,6 +228,7 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
           {pesananTersaring.map((ord) => {
             const isSelesai = String(ord.status || '').toLowerCase() === 'selesai';
             const sudahDiulas = Boolean(ord.review);
+            const idPesanan = Number(ord.idPesanan);
 
             return (
               <div
@@ -382,6 +386,34 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                    {onViewOrder && (
+                      <button
+                        type="button"
+                        disabled={!Number.isSafeInteger(idPesanan) || idPesanan <= 0 || loadingDetailId !== null}
+                        onClick={async () => {
+                          setLoadingDetailId(idPesanan);
+                          try {
+                            await onViewOrder(idPesanan);
+                          } catch (error) {
+                            showToast(
+                              'Rincian Pesanan Tidak Tersedia',
+                              error instanceof Error ? error.message : 'Gagal memuat rincian pesanan.',
+                              true
+                            );
+                          } finally {
+                            setLoadingDetailId(null);
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl bg-[#e7eeff] hover:bg-[#dee8ff] text-[#111c2d] text-xs font-bold transition-all flex items-center gap-1.5 border border-[#dee8ff] disabled:opacity-60"
+                      >
+                        <span className="material-symbols-outlined text-sm">
+                          {loadingDetailId === idPesanan ? 'progress_activity' : 'visibility'}
+                        </span>
+                        <span>
+                          {loadingDetailId === idPesanan ? 'Memuat...' : 'Detail Pesanan'}
+                        </span>
+                      </button>
+                    )}
                     {/* LANGKAH 1 SKENARIO UTAMA: Tombol "Beri Ulasan" untuk pesanan selesai */}
                     {isSelesai && !sudahDiulas && (
                       <button

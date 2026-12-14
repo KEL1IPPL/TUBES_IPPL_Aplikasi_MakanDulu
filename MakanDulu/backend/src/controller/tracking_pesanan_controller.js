@@ -4,10 +4,8 @@ const { EventEmitter } = require('events');
 const db = require('../config/db');
 const timerController = require('./timer_controller');
 const layananNotifikasi = require('../services/layanan_notifikasi');
-const { cekStatusTransaksi } = require('../services/layanan_midtrans');
-const {
-  batalkanPesananBelumDibayar,
-} = require('../services/layanan_reservasi_stok');
+const { sinkronkanPembayaran } = require('../services/sinkronisasi_pembayaran');
+const { menungguPenjual, nomorPesanan } = require('../services/status_pembayaran');
 
 /**
  * Control Object: tracking_pesanan_controller
@@ -94,7 +92,7 @@ const queryDetailPesananTracking = async (idPesanan) => {
            p.catatan, p.statusPesanan, p.batasKonfirmasiAt,
            TIMESTAMPDIFF(SECOND, NOW(), p.batasKonfirmasiAt) AS sisaDetikDb,
            p.dikonfirmasiAt, p.totalHarga, p.totalDiskon, p.kodeVoucher,
-           b.idPembayaran, b.midtransOrderId, b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.tanggalPembayaran,
+           b.idPembayaran, b.midtransOrderId, b.midtransTransactionId, b.snapToken, b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.tanggalPembayaran,
            penj.namaToko, penj.alamatToko,
            bp.idBukti, bp.pathFile AS buktiPathFile, bp.catatanPengantaran AS buktiCatatanPengantaran, bp.diunggahPada AS buktiDiunggahPada
     FROM Pesanan p
@@ -107,97 +105,13 @@ const queryDetailPesananTracking = async (idPesanan) => {
   if (rows.length === 0) return null;
 
   let pesanan = rows[0];
-
-  // Sinkronisasi Midtrans bila masih Menunggu Pembayaran
-  if (
-    pesanan.statusPesanan === 'Menunggu Pembayaran' &&
-    pesanan.statusPembayaran === 'Menunggu Pembayaran' &&
-    pesanan.midtransOrderId
-  ) {
-    let tx;
-    try {
-      tx = await cekStatusTransaksi(pesanan.midtransOrderId);
-    } catch (error) {
-      console.warn('[TrackingPesananController] Status Midtrans belum tersedia:', error.message);
-    }
-
-    const txStatus = tx?.transaction_status;
-    const fraud = tx?.fraud_status;
-    if (txStatus) {
-      if (txStatus === 'settlement' || (txStatus === 'capture' && fraud === 'accept')) {
-        const connection = await db.getConnection();
-        let transactionStarted = false;
-        try {
-          await connection.beginTransaction();
-          transactionStarted = true;
-          const [currentRows] = await connection.execute(
-            `SELECT p.statusPesanan, p.batasKonfirmasiAt, b.statusPembayaran
-             FROM Pesanan p
-             JOIN Pembayaran b ON b.idPesanan = p.idPesanan
-             WHERE p.idPesanan = ?
-             FOR UPDATE`,
-            [idPesanan]
-          );
-          const current = currentRows[0];
-          let shouldStartTimer = false;
-          if (
-            current &&
-            !['Dibatalkan', 'Dibatalkan Otomatis'].includes(current.statusPesanan) &&
-            ['Menunggu Pembayaran', 'Pembayaran Berhasil'].includes(current.statusPembayaran)
-          ) {
-            await connection.execute(
-              `UPDATE Pembayaran
-               SET statusPembayaran = 'Pembayaran Berhasil', tanggalPembayaran = NOW()
-               WHERE idPesanan = ?`,
-              [idPesanan]
-            );
-            if (current.statusPesanan === 'Menunggu Pembayaran') {
-              await connection.execute(
-                `UPDATE Pesanan
-                 SET statusPesanan = 'Menunggu Konfirmasi Penjual',
-                     batasKonfirmasiAt = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
-                 WHERE idPesanan = ?`,
-                [idPesanan]
-              );
-              shouldStartTimer = true;
-            } else if (
-              current.statusPesanan === 'Menunggu Konfirmasi Penjual' &&
-              !current.batasKonfirmasiAt
-            ) {
-              await connection.execute(
-                `UPDATE Pesanan
-                 SET batasKonfirmasiAt = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
-                 WHERE idPesanan = ?`,
-                [idPesanan]
-              );
-              shouldStartTimer = true;
-            }
-          }
-          await connection.commit();
-          transactionStarted = false;
-          if (shouldStartTimer) {
-            timerController.start_timer(idPesanan, timerController.DURASI_KONFIRMASI_MS);
-          }
-        } catch (error) {
-          if (transactionStarted) await connection.rollback();
-          throw error;
-        } finally {
-          connection.release();
-        }
-        const [refreshed] = await db.execute(querySql, [idPesanan]);
-        pesanan = refreshed[0];
-      } else if (['cancel', 'deny', 'expire'].includes(txStatus)) {
-        const stBayar = txStatus === 'expire' ? 'Kadaluarsa' : 'Pembayaran Dibatalkan';
-        await batalkanPesananBelumDibayar(idPesanan, stBayar);
-        const [refreshed] = await db.execute(querySql, [idPesanan]);
-        pesanan = refreshed[0];
-      }
-    }
-  }
+  const hasil = await sinkronkanPembayaran(pesanan);
+  Object.assign(pesanan, hasil);
+  const paymentExpiresAt = hasil.paymentExpiresAt || null;
 
   // Cek batas konfirmasi 10 menit
   if (
-    pesanan.statusPesanan === 'Menunggu Konfirmasi Penjual' &&
+    menungguPenjual(pesanan.statusPesanan) &&
     pesanan.batasKonfirmasiAt &&
     Number(pesanan.sisaDetikDb ?? 0) <= 0
   ) {
@@ -217,18 +131,19 @@ const queryDetailPesananTracking = async (idPesanan) => {
   );
 
   const remainingSeconds =
-    pesanan.statusPesanan === 'Menunggu Konfirmasi Penjual'
+    menungguPenjual(pesanan.statusPesanan)
       ? timerController.getSisaDetik(pesanan.idPesanan, Math.max(0, Number(pesanan.sisaDetikDb ?? 0)))
       : 0;
   const batasIsoUtc =
-    pesanan.statusPesanan === 'Menunggu Konfirmasi Penjual' && pesanan.batasKonfirmasiAt
+    menungguPenjual(pesanan.statusPesanan) && pesanan.batasKonfirmasiAt
       ? new Date(Date.now() + remainingSeconds * 1000).toISOString()
       : null;
 
   return {
     ...pesanan,
+    paymentExpiresAt,
     batasKonfirmasiAt: batasIsoUtc,
-    orderNumber: `MKD-${String(pesanan.idPesanan).padStart(5, '0')}`,
+    orderNumber: pesanan.midtransOrderId || nomorPesanan(pesanan.idPesanan),
     remainingSeconds,
     items,
     podImageUrl: pesanan.buktiPathFile || null,
@@ -307,10 +222,10 @@ const getPesananAktifPembeliTracking = async (req, res) => {
        FROM Pesanan
        WHERE idPembeli = ?
          AND (
-           statusPesanan IN ('Menunggu Pembayaran', 'Menunggu Konfirmasi Penjual', 'Pesanan Diterima oleh Penjual', 'Sedang Disiapkan', 'Pesanan Disiapkan', 'Sedang Diantar', 'Pesanan Diantar', 'Menunggu Konfirmasi Pembeli')
+           statusPesanan IN ('Menunggu Pembayaran', 'diproses', 'Menunggu Konfirmasi Penjual', 'Pesanan Diterima oleh Penjual', 'Sedang Disiapkan', 'Pesanan Disiapkan', 'Sedang Diantar', 'Pesanan Diantar', 'Menunggu Konfirmasi Pembeli')
            OR (statusPesanan = 'Dibatalkan Otomatis' AND tanggalPemesanan >= DATE_SUB(NOW(), INTERVAL 30 MINUTE))
          )
-       ORDER BY idPesanan DESC
+       ORDER BY statusPesanan IN ('Menunggu Pembayaran', 'Dibatalkan Otomatis'), idPesanan DESC
        LIMIT 1`,
       [idPembeli]
     );

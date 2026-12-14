@@ -68,6 +68,7 @@ const kirimEmailOtp = async (toEmail, kodeOtp, tujuan) => {
         throw new Error("Tujuan OTP tidak valid.");
     }
 
+    const masaBerlakuOtp = tujuan === "reset_password" ? "1 menit" : "10 menit";
     const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;background:#f9f9ff;border-radius:16px;border:1px solid #dee8ff;overflow:hidden">
       <div style="background:#111c2d;padding:24px;text-align:center">
@@ -83,7 +84,7 @@ const kirimEmailOtp = async (toEmail, kodeOtp, tujuan) => {
           <span style="color:#fff;font-size:36px;font-weight:bold;letter-spacing:10px">${kodeOtp}</span>
         </div>
         <p style="color:#666;font-size:13px;line-height:1.6">
-          ⏱️ Kode berlaku <strong>10 menit</strong>.<br/>
+          ⏱️ Kode berlaku <strong>${masaBerlakuOtp}</strong>.<br/>
           🔒 Jangan bagikan kode ini kepada siapapun.
         </p>
       </div>

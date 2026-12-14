@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { autentikasiJWT } = require('../middleware/autentikasiJWT');
 const router = express.Router();
 const {
   notifikasiMidtrans,
@@ -12,7 +13,7 @@ const {
 router.post('/notifikasi', notifikasiMidtrans);
 
 // POST /api/pembayaran/selesai/:idPesanan -> Konfirmasi pembayaran sukses dari Snap Frontend
-router.post('/selesai/:idPesanan', konfirmasiPembayaranSelesai);
+router.post('/selesai/:idPesanan', autentikasiJWT, konfirmasiPembayaranSelesai);
 
 // GET /api/pembayaran/status/:idPesanan -> Cek status pembayaran terkini
 router.get('/status/:idPesanan', getStatusPesanan);

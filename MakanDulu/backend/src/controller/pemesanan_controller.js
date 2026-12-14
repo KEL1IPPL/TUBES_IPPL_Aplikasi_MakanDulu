@@ -3,147 +3,25 @@
 const db = require('../config/db');
 const {
   buatTransaksiSnap,
-  cekStatusTransaksi,
-  verifikasiNotifikasi,
+  normalisasiMetodePembayaran,
 } = require('../services/layanan_midtrans');
 const timerController = require('./timer_controller');
 const layananNotifikasi = require('../services/layanan_notifikasi');
 const {
   reservasiStokPesanan,
-  batalkanPesananBelumDibayar,
 } = require('../services/layanan_reservasi_stok');
 const {
   BIAYA_ONGKIR_DAN_LAYANAN,
   normalisasiIdMenu,
   validasiVoucherCheckout,
 } = require('../services/layanan_voucher');
+const { bacaStatusMidtrans, aktifkanPesanan, sinkronkanPembayaran } = require('../services/sinkronisasi_pembayaran');
+const { menungguPenjual, nomorPesanan } = require('../services/status_pembayaran');
 const { autoCancelPesanan } = require('./pesanan_controller');
 
 const isMetodeCOD = (metode = '') => {
   const upper = String(metode || '').toUpperCase();
   return !upper.includes('NON-COD') && (upper === 'COD' || upper.startsWith('COD') || upper.includes('TUNAI') || upper.includes('BAYAR DI TEMPAT'));
-};
-
-/**
- * Helper idempoten untuk meneruskan pesanan Non-COD ke Penjual SETELAH pembayaran berhasil.
- * Mengubah status -> "Menunggu Konfirmasi Penjual", mulai timer 10 menit, dan kirim notifikasi ke Penjual.
- */
-const aktifkanPesananSetelahPembayaran = async (idPesanan) => {
-  const id = Number(idPesanan);
-  const connection = await db.getConnection();
-  let shouldStartTimer = false;
-  let shouldNotifySeller = false;
-  let transactionStarted = false;
-  let transactionFinished = false;
-
-  try {
-    await connection.beginTransaction();
-    transactionStarted = true;
-    const [rows] = await connection.execute(
-      `SELECT p.idPesanan, p.idPenjual, p.idPembeli, p.statusPesanan, p.batasKonfirmasiAt, p.totalHarga,
-              b.metodePembayaran, b.statusPembayaran,
-              pemb.nama AS namaPembeli
-       FROM Pesanan p
-       JOIN Pembayaran b ON p.idPesanan = b.idPesanan
-       LEFT JOIN Pembeli pemb ON p.idPembeli = pemb.idPembeli
-       WHERE p.idPesanan = ?
-       FOR UPDATE`,
-      [id]
-    );
-
-    if (rows.length === 0) {
-      await connection.commit();
-      transactionStarted = false;
-      return null;
-    }
-
-    const pesanan = rows[0];
-    if (
-      ['Kadaluarsa', 'Pembayaran Dibatalkan'].includes(pesanan.statusPembayaran) ||
-      ['Dibatalkan', 'Dibatalkan Otomatis'].includes(pesanan.statusPesanan)
-    ) {
-      await connection.commit();
-      transactionStarted = false;
-      return {
-        skipped: true,
-        statusPesanan: pesanan.statusPesanan,
-        statusPembayaran: pesanan.statusPembayaran,
-      };
-    }
-
-    await connection.execute(
-      `UPDATE Pembayaran
-       SET statusPembayaran = 'Pembayaran Berhasil', tanggalPembayaran = NOW()
-       WHERE idPesanan = ?`,
-      [id]
-    );
-
-    if (pesanan.statusPesanan === 'Menunggu Pembayaran') {
-      await connection.execute(
-        `UPDATE Pesanan
-         SET statusPesanan = 'Menunggu Konfirmasi Penjual',
-             batasKonfirmasiAt = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
-         WHERE idPesanan = ?`,
-        [id]
-      );
-      shouldStartTimer = true;
-      shouldNotifySeller = true;
-    } else if (
-      pesanan.statusPesanan === 'Menunggu Konfirmasi Penjual' &&
-      !pesanan.batasKonfirmasiAt
-    ) {
-      await connection.execute(
-        `UPDATE Pesanan
-         SET batasKonfirmasiAt = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
-         WHERE idPesanan = ?`,
-        [id]
-      );
-      shouldStartTimer = true;
-    }
-
-    await connection.commit();
-    transactionStarted = false;
-    transactionFinished = true;
-
-    if (shouldStartTimer) {
-      timerController.start_timer(id, timerController.DURASI_KONFIRMASI_MS);
-    }
-    if (shouldNotifySeller) {
-      try {
-        await layananNotifikasi.kirimNotifikasiPesananMasuk({
-          idPesanan: id,
-          idPenjual: pesanan.idPenjual,
-          namaPembeli: pesanan.namaPembeli || 'Pembeli',
-          totalHarga: Number(pesanan.totalHarga),
-          metodePembayaran: pesanan.metodePembayaran || 'Midtrans',
-          isLunas: true,
-        });
-      } catch (error) {
-        console.error(
-          `[aktifkanPesananSetelahPembayaran] Pesanan #${id} tersimpan, tetapi notifikasi penjual gagal:`,
-          error
-        );
-      }
-    }
-  } catch (error) {
-    if (transactionStarted && !transactionFinished) await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-
-  const [updated] = await db.execute(
-    `SELECT statusPesanan,
-            GREATEST(0, COALESCE(TIMESTAMPDIFF(SECOND, NOW(), batasKonfirmasiAt), 0)) AS sisaDetikDb
-     FROM Pesanan WHERE idPesanan = ?`,
-    [id]
-  );
-  const row = updated[0];
-  const sisa = Number(row?.sisaDetikDb ?? 600);
-  return {
-    statusPesanan: row?.statusPesanan || 'Menunggu Konfirmasi Penjual',
-    batasKonfirmasiAt: new Date(Date.now() + sisa * 1000).toISOString(),
-  };
 };
 
 // 1. BUAT PESANAN (Checkout & Inisialisasi Pembayaran Midtrans)
@@ -165,9 +43,19 @@ const buatPesanan = async (req, res) => {
       items = [],
       alamatPengantaran,
       kodeVoucher,
-      metodePembayaran = 'Midtrans',
+      metodePembayaran: metodePembayaranInput = 'E-Wallet (GoPay)',
       catatan,
     } = req.body || {};
+    const pilihanPembayaran = normalisasiMetodePembayaran(metodePembayaranInput);
+
+    if (!pilihanPembayaran) {
+      return res.status(400).json({
+        success: false,
+        message: 'Metode pembayaran yang dipilih tidak didukung.',
+      });
+    }
+
+    const { metodePembayaran, enabledPayments } = pilihanPembayaran;
 
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
@@ -392,7 +280,7 @@ const buatPesanan = async (req, res) => {
     );
 
     const idPesanan = pesananResult.insertId;
-    const orderId = `MD-${idPesanan}-${Date.now().toString().slice(-6)}`;
+    const orderId = nomorPesanan(idPesanan);
 
     const konflikReservasi = await reservasiStokPesanan(connection, qtyPerMenu);
     if (konflikReservasi) {
@@ -433,8 +321,8 @@ const buatPesanan = async (req, res) => {
     const [pembayaranResult] = await connection.execute(
       `INSERT INTO Pembayaran 
         (idPesanan, midtransOrderId, metodePembayaran, statusPembayaran, totalBayar, tanggalPembayaran) 
-       VALUES (?, ?, ?, ?, ?, NOW())`,
-      [idPesanan, isCOD ? null : orderId, metodePembayaran, statusAwalPembayaran, totalBayar]
+       VALUES (?, ?, ?, ?, ?, NULL)`,
+      [idPesanan, isCOD || totalBayar === 0 ? null : orderId, metodePembayaran, statusAwalPembayaran, totalBayar]
     );
 
     const idPembayaran = pembayaranResult.insertId;
@@ -491,12 +379,13 @@ const buatPesanan = async (req, res) => {
         }
 
         const sumItems = itemSnapDetails.reduce((sum, item) => sum + item.price * item.quantity, 0);
-        const midtransGross = sumItems > 0 ? sumItems : Math.round(totalBayar);
+        if (sumItems !== totalBayar) throw new Error('Total item berbeda dari tagihan pesanan.');
 
         const midtransRes = await buatTransaksiSnap({
           orderId,
-          grossAmount: midtransGross,
+          grossAmount: totalBayar,
           itemDetails: itemSnapDetails,
+          enabledPayments,
           customerDetails: {
             nama: pembeli.nama,
             email: pembeli.email,
@@ -507,6 +396,10 @@ const buatPesanan = async (req, res) => {
 
         snapToken = midtransRes.token;
         redirectUrl = midtransRes.redirect_url;
+        await connection.execute(
+          'UPDATE Pembayaran SET snapToken = ? WHERE idPembayaran = ?',
+          [snapToken, idPembayaran]
+        );
       } catch (midtransError) {
         console.error('[buatPesanan] Gagal inisialisasi Midtrans Snap:', midtransError.message);
         if (transactionStarted) {
@@ -527,7 +420,7 @@ const buatPesanan = async (req, res) => {
     // Jika Non-COD namun totalBayar === 0 (100% terpotong voucher & ongkir 0), langsung aktifkan ke Penjual
     let batasKonfirmasiAt = null;
     if (!isCOD && totalBayar === 0) {
-      const aktif = await aktifkanPesananSetelahPembayaran(idPesanan);
+      const aktif = await aktifkanPesanan(idPesanan);
       statusPesananFinal = aktif?.statusPesanan || 'Menunggu Konfirmasi Penjual';
       statusPembayaranFinal = 'Pembayaran Berhasil';
       batasKonfirmasiAt = aktif?.batasKonfirmasiAt || null;
@@ -570,7 +463,7 @@ const buatPesanan = async (req, res) => {
         : 'Pesanan berhasil dibuat. Silakan selesaikan pembayaran via Midtrans agar pesanan diteruskan ke penjual.',
       data: {
         idPesanan,
-        orderNumber: `MKD-${String(idPesanan).padStart(5, '0')}`,
+        orderNumber: orderId,
         idPembayaran,
         orderId,
         totalBayar,
@@ -603,110 +496,65 @@ const buatPesanan = async (req, res) => {
   }
 };
 
-// 2. WEBHOOK NOTIFIKASI MIDTRANS (LANGKAH 29–34)
-const notifikasiMidtrans = async (req, res) => {
-  try {
-    let notif;
-    try {
-      notif = await verifikasiNotifikasi(req.body);
-    } catch (error) {
-      console.error('[Midtrans Webhook] Verifikasi notifikasi gagal:', error.message);
-      return res.status(401).json({
-        success: false,
-        message: 'Notifikasi Midtrans tidak valid.',
-      });
-    }
-
-    const orderId = notif.order_id;
-    const transactionStatus = notif.transaction_status;
-    const fraudStatus = notif.fraud_status;
-
-    if (!orderId) {
-      return res.status(400).json({ success: false, message: 'order_id tidak ditemukan.' });
-    }
-
-    // Ambil idPesanan dari orderId (misal: "MD-12-123456" -> 12)
-    const match = orderId.match(/^MD-(\d+)/);
-    const idPesanan = match ? Number(match[1]) : null;
-
-    if (!idPesanan) {
-      return res.status(400).json({ success: false, message: 'Format order_id tidak valid.' });
-    }
-
-    let statusBaruPembayaran = null;
-    let statusBaruPesanan = null;
-
-    if ((transactionStatus === 'capture' && fraudStatus === 'accept') || transactionStatus === 'settlement') {
-      // --- LANGKAH 30–34: Pembayaran Non-COD Berhasil -> teruskan ke penjual & mulai timer 10 menit ---
-      const aktif = await aktifkanPesananSetelahPembayaran(idPesanan);
-      statusBaruPembayaran = aktif?.statusPembayaran || 'Pembayaran Berhasil';
-      statusBaruPesanan = aktif?.statusPesanan || 'Menunggu Konfirmasi Penjual';
-    } else if (['cancel', 'deny', 'expire'].includes(transactionStatus)) {
-      const pembatalan = await batalkanPesananBelumDibayar(
-        idPesanan,
-        transactionStatus === 'expire' ? 'Kadaluarsa' : 'Pembayaran Dibatalkan'
-      );
-      statusBaruPembayaran = pembatalan.statusPembayaran || null;
-      statusBaruPesanan = pembatalan.statusPesanan || null;
-    } else if (transactionStatus === 'pending') {
-      statusBaruPembayaran = 'Menunggu Pembayaran';
-      await db.execute(
-        `UPDATE Pembayaran SET statusPembayaran = ?
-         WHERE idPesanan = ? AND statusPembayaran = 'Menunggu Pembayaran'`,
-        [statusBaruPembayaran, idPesanan]
-      );
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: 'Status pembayaran berhasil disinkronkan dari Midtrans.',
-      data: { idPesanan, statusBaruPembayaran, statusBaruPesanan },
-    });
-  } catch (error) {
-    console.error('[PemesananController.notifikasiMidtrans] Error:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Gagal memproses webhook Midtrans: ' + error.message,
-    });
+// Webhook dan callback Snap hanya membawa referensi untuk Get Status.
+async function prosesReferensiMidtrans(req, res, webhook) {
+  const referensi = webhook ? req.body : req.body?.midtransResult;
+  let orderId = referensi?.order_id;
+  const transactionId = referensi?.transaction_id;
+  if ((webhook && !orderId) ||
+      (orderId != null && typeof orderId !== 'string') ||
+      (transactionId != null && (typeof transactionId !== 'string' || !/^[\w-]{1,100}$/.test(transactionId)))) {
+    return res.status(400).json({ success: false, message: 'Referensi Midtrans tidak valid.' });
   }
-};
-
-// 3. KONFIRMASI STATUS PEMBAYARAN SUKSES DARI FRONTEND (LANGKAH 30–35)
-const konfirmasiPembayaranSelesai = async (req, res) => {
-  const { idPesanan } = req.params;
-
+  if (!webhook && req.user?.role !== 'Pembeli') {
+    return res.status(403).json({ success: false, message: 'Hanya pembeli yang dapat mengecek pembayaran.' });
+  }
   try {
+    // Beberapa respons DANA memakai transaction_id di kedua kolom.
+    const statusTerverifikasi = transactionId && orderId === transactionId
+      ? await bacaStatusMidtrans(transactionId, true)
+      : null;
+    if (statusTerverifikasi) orderId = statusTerverifikasi.order_id;
     const [rows] = await db.execute(
-      'SELECT idPesanan, statusPesanan FROM Pesanan WHERE idPesanan = ?',
-      [idPesanan]
+      `SELECT p.idPesanan, p.statusPesanan, TIMESTAMPDIFF(SECOND, NOW(), p.batasKonfirmasiAt) AS sisaDetikDb,
+              b.midtransOrderId,
+              b.midtransTransactionId, b.statusPembayaran, b.totalBayar, b.metodePembayaran
+       FROM Pembayaran b JOIN Pesanan p ON b.idPesanan = p.idPesanan
+       WHERE ${webhook ? 'b.midtransOrderId = ?' : 'p.idPesanan = ? AND p.idPembeli = ?'}
+       LIMIT 2`,
+      webhook ? [orderId] : [req.params.idPesanan, req.user.id]
     );
-
-    if (rows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan.' });
+    if (!rows.length) return res.status(404).json({ success: false, message: 'Pembayaran tidak ditemukan.' });
+    const p = rows[0];
+    if (rows.length !== 1 || !p.midtransOrderId || (orderId && p.midtransOrderId !== orderId)) {
+      return res.status(409).json({ success: false, message: 'Order ID Midtrans tidak cocok.' });
     }
 
-    // --- LANGKAH 31–34: Ubah Status Pembayaran -> "Pembayaran Berhasil", Pesanan -> "Menunggu Konfirmasi Penjual", mulai timer & notif penjual ---
-    const aktif = await aktifkanPesananSetelahPembayaran(idPesanan);
-
+    const hasil = await sinkronkanPembayaran(p, transactionId, webhook, statusTerverifikasi);
+    const statusPesanan = hasil.statusPesanan || p.statusPesanan;
+    const statusPembayaran = hasil.statusPembayaran || p.statusPembayaran;
+    const sisaDetik = hasil.sisaDetikDb ?? p.sisaDetikDb;
     return res.status(200).json({
       success: true,
-      message: 'Pembayaran berhasil diverifikasi. Pesanan diteruskan ke penjual.',
+      message: 'Pemeriksaan pembayaran selesai.',
       data: {
-        idPesanan: Number(idPesanan),
-        orderNumber: `MKD-${String(idPesanan).padStart(5, '0')}`,
-        statusPembayaran: 'Pembayaran Berhasil',
-        statusPesanan: aktif?.statusPesanan || 'Menunggu Konfirmasi Penjual',
-        batasKonfirmasiAt: aktif?.batasKonfirmasiAt || null,
+        idPesanan: p.idPesanan, orderNumber: p.midtransOrderId, statusPesanan, statusPembayaran,
+        batasKonfirmasiAt: menungguPenjual(statusPesanan) && sisaDetik != null
+          ? new Date(Date.now() + Math.max(0, sisaDetik) * 1000).toISOString()
+          : null,
+        ...(webhook && { statusBaruPembayaran: statusPembayaran, statusBaruPesanan: statusPesanan }),
       },
     });
   } catch (error) {
-    console.error('[PemesananController.konfirmasiPembayaranSelesai] Error:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Gagal memperbarui status pembayaran: ' + error.message,
+    console.error('[Midtrans] Sinkronisasi gagal:', error.code || error.message);
+    return res.status(error.status || 500).json({
+      success: false, message: error.status ? error.message : 'Gagal menyimpan status pembayaran.',
     });
   }
-};
+}
+
+const notifikasiMidtrans = (req, res) => prosesReferensiMidtrans(req, res, true);
+const konfirmasiPembayaranSelesai = (req, res) => prosesReferensiMidtrans(req, res, false);
 
 // 4. CEK STATUS PESANAN & PEMBAYARAN (Sekaligus Sinkron Midtrans jika masih Menunggu Pembayaran)
 const getStatusPesanan = async (req, res) => {
@@ -718,7 +566,7 @@ const getStatusPesanan = async (req, res) => {
              p.catatan, p.statusPesanan, p.batasKonfirmasiAt,
              TIMESTAMPDIFF(SECOND, NOW(), p.batasKonfirmasiAt) AS sisaDetikDb,
              p.dikonfirmasiAt, p.totalHarga, p.totalDiskon, p.kodeVoucher,
-             b.idPembayaran, b.midtransOrderId, b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.tanggalPembayaran,
+             b.idPembayaran, b.midtransOrderId, b.midtransTransactionId, b.snapToken, b.metodePembayaran, b.statusPembayaran, b.totalBayar, b.tanggalPembayaran,
              penj.namaToko, penj.alamatToko,
              bp.pathFile AS buktiPathFile, bp.catatanPengantaran AS buktiCatatanPengantaran, bp.diunggahPada AS buktiDiunggahPada
       FROM Pesanan p
@@ -734,39 +582,13 @@ const getStatusPesanan = async (req, res) => {
     }
 
     let pesanan = rows[0];
-
-    // Jika Non-COD masih "Menunggu Pembayaran", cek status riil ke Midtrans API
-    if (
-      pesanan.statusPesanan === 'Menunggu Pembayaran' &&
-      pesanan.statusPembayaran === 'Menunggu Pembayaran' &&
-      pesanan.midtransOrderId
-    ) {
-      let tx;
-      try {
-        tx = await cekStatusTransaksi(pesanan.midtransOrderId);
-      } catch (error) {
-        console.warn('[PemesananController.getStatusPesanan] Status Midtrans belum tersedia:', error.message);
-      }
-
-      const txStatus = tx?.transaction_status;
-      const fraud = tx?.fraud_status;
-      if (txStatus) {
-        if (txStatus === 'settlement' || (txStatus === 'capture' && fraud === 'accept')) {
-          await aktifkanPesananSetelahPembayaran(idPesanan);
-          [rows] = await db.execute(querySql, [idPesanan]);
-          pesanan = rows[0];
-        } else if (['cancel', 'deny', 'expire'].includes(txStatus)) {
-          const stBayar = txStatus === 'expire' ? 'Kadaluarsa' : 'Pembayaran Dibatalkan';
-          await batalkanPesananBelumDibayar(idPesanan, stBayar);
-          [rows] = await db.execute(querySql, [idPesanan]);
-          pesanan = rows[0];
-        }
-      }
-    }
+    const hasil = await sinkronkanPembayaran(pesanan);
+    Object.assign(pesanan, hasil);
+    const paymentExpiresAt = hasil.paymentExpiresAt || null;
 
     // Jika sedang "Menunggu Konfirmasi Penjual" tapi timer 10 menit sudah habis -> jalankan Auto Cancel
     if (
-      pesanan.statusPesanan === 'Menunggu Konfirmasi Penjual' &&
+      menungguPenjual(pesanan.statusPesanan) &&
       pesanan.batasKonfirmasiAt &&
       Number(pesanan.sisaDetikDb ?? 0) <= 0
     ) {
@@ -785,11 +607,11 @@ const getStatusPesanan = async (req, res) => {
     );
 
     const remainingSeconds =
-      pesanan.statusPesanan === 'Menunggu Konfirmasi Penjual'
+      menungguPenjual(pesanan.statusPesanan)
         ? timerController.getSisaDetik(pesanan.idPesanan, Math.max(0, Number(pesanan.sisaDetikDb ?? 0)))
         : 0;
     const batasIsoUtc =
-      pesanan.statusPesanan === 'Menunggu Konfirmasi Penjual' && pesanan.batasKonfirmasiAt
+      menungguPenjual(pesanan.statusPesanan) && pesanan.batasKonfirmasiAt
         ? new Date(Date.now() + remainingSeconds * 1000).toISOString()
         : null;
 
@@ -797,8 +619,9 @@ const getStatusPesanan = async (req, res) => {
       success: true,
       data: {
         ...pesanan,
+        paymentExpiresAt,
         batasKonfirmasiAt: batasIsoUtc,
-        orderNumber: `MKD-${String(pesanan.idPesanan).padStart(5, '0')}`,
+        orderNumber: pesanan.midtransOrderId || nomorPesanan(pesanan.idPesanan),
         remainingSeconds,
         podImageUrl: pesanan.buktiPathFile || null,
         catatanPengantaran: pesanan.buktiCatatanPengantaran || null,
@@ -824,7 +647,7 @@ const getRiwayatPesanan = async (req, res) => {
     const [pesananRows] = await db.execute(
       `SELECT p.idPesanan, p.idPembeli, p.idPenjual, p.tanggalPemesanan, p.alamatPengantaran,
               p.statusPesanan, p.totalHarga, p.totalDiskon, p.kodeVoucher,
-              b.idPembayaran, b.metodePembayaran, b.statusPembayaran, b.totalBayar,
+              b.idPembayaran, b.midtransOrderId, b.metodePembayaran, b.statusPembayaran, b.totalBayar,
               penj.namaToko, penj.alamatToko,
               u.idUlasan, u.rating, u.komentar, u.fotoUlasan, u.tanggalUlasan,
               bp.pathFile AS buktiPathFile, bp.catatanPengantaran AS buktiCatatanPengantaran
@@ -887,7 +710,7 @@ const getRiwayatPesanan = async (req, res) => {
       return {
         id: `ord-${p.idPesanan}`,
         idPesanan: p.idPesanan,
-        orderNumber: `MKD-${String(p.idPesanan).padStart(5, '0')}`,
+        orderNumber: p.midtransOrderId || nomorPesanan(p.idPesanan),
         orderTime: p.tanggalPemesanan
           ? new Date(p.tanggalPemesanan).toLocaleString('id-ID', {
               dateStyle: 'medium',

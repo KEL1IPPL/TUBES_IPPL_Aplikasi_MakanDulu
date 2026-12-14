@@ -3,6 +3,13 @@ const crypto = require('crypto');
 const db = require('../config/db');
 const { kirimEmailOtp } = require('../services/mailtrap');
 const inMemoryResetRequests = new Map();
+const inMemoryOtpSendAttempts = new Map();
+
+const OTP_RESEND_LIMIT = 3;
+const OTP_SEND_LIMIT = OTP_RESEND_LIMIT + 1;
+const OTP_SEND_WINDOW_MS = 60 * 1000;
+const OTP_VALIDITY_MS = 60 * 1000;
+const OTP_SEND_LIMIT_MESSAGE = 'Batas pengiriman tercapai, coba 1 menit lagi';
 
 const validateResetRequest = ({ email, role }) =>
   typeof email === 'string' &&
@@ -10,6 +17,21 @@ const validateResetRequest = ({ email, role }) =>
   (role === 'Pembeli' || role === 'Penjual');
 
 const getResetKey = (email, role) => `${role}:${email.toLowerCase().trim()}`;
+
+const isOtpSendLimitReached = (resetKey, limit = OTP_SEND_LIMIT) => {
+  const now = Date.now();
+  const recentAttempts = (inMemoryOtpSendAttempts.get(resetKey) || []).filter(
+    (timestamp) => now - timestamp < OTP_SEND_WINDOW_MS
+  );
+  if (recentAttempts.length >= limit) {
+    inMemoryOtpSendAttempts.set(resetKey, recentAttempts);
+    return true;
+  }
+
+  recentAttempts.push(now);
+  inMemoryOtpSendAttempts.set(resetKey, recentAttempts);
+  return false;
+};
 
 const getUserByEmail = async (email, role) => {
   const table = role === 'Pembeli' ? 'Pembeli' : 'Penjual';
@@ -21,7 +43,7 @@ const getUserByEmail = async (email, role) => {
   return rows[0] || null;
 };
 
-const requestPasswordReset = async (req, res) => {
+const sendPasswordResetOtp = async (req, res, { resendOnly = false } = {}) => {
   const { email, role } = req.body || {};
   if (!validateResetRequest({ email, role })) {
     return res.status(400).json({
@@ -31,7 +53,15 @@ const requestPasswordReset = async (req, res) => {
   }
 
   const normalizedEmail = email.toLowerCase().trim();
+  const resetKey = getResetKey(normalizedEmail, role);
   try {
+    if (resendOnly && !inMemoryResetRequests.has(resetKey)) {
+      return res.status(409).json({
+        success: false,
+        message: 'Minta kode OTP terlebih dahulu sebelum mengirim ulang.',
+      });
+    }
+
     const user = await getUserByEmail(normalizedEmail, role);
     if (!user) {
       return res.status(404).json({
@@ -40,19 +70,30 @@ const requestPasswordReset = async (req, res) => {
       });
     }
 
+    if (
+      (resendOnly &&
+        isOtpSendLimitReached(`${resetKey}:resend`, OTP_RESEND_LIMIT)) ||
+      isOtpSendLimitReached(resetKey, OTP_SEND_LIMIT)
+    ) {
+      return res.status(429).json({
+        success: false,
+        message: OTP_SEND_LIMIT_MESSAGE,
+      });
+    }
+
     const otp = String(crypto.randomInt(100000, 1000000));
-    const resetKey = getResetKey(normalizedEmail, role);
+    await kirimEmailOtp(normalizedEmail, otp, 'reset_password');
     inMemoryResetRequests.set(resetKey, {
       otp,
-      expiresAt: Date.now() + 10 * 60 * 1000,
+      expiresAt: Date.now() + OTP_VALIDITY_MS,
       verified: false,
     });
 
-    await kirimEmailOtp(normalizedEmail, otp, 'reset_password');
-
     return res.status(200).json({
       success: true,
-      message: 'Kode OTP reset password telah dikirim melalui email.',
+      message: resendOnly
+        ? 'Kode OTP baru telah dikirim melalui email. Kode sebelumnya tidak berlaku.'
+        : 'Kode OTP reset password telah dikirim melalui email.',
     });
   } catch (error) {
     console.error('[requestPasswordReset] Error:', error);
@@ -62,6 +103,10 @@ const requestPasswordReset = async (req, res) => {
     });
   }
 };
+
+const requestPasswordReset = (req, res) => sendPasswordResetOtp(req, res);
+const resendPasswordResetOtp = (req, res) =>
+  sendPasswordResetOtp(req, res, { resendOnly: true });
 
 const verifyPasswordResetOtp = (req, res) => {
   const { email, role, kodeOtp } = req.body;
@@ -165,4 +210,9 @@ const resetPassword = async (req, res) => {
   }
 };
 
-module.exports = { requestPasswordReset, verifyPasswordResetOtp, resetPassword };
+module.exports = {
+  requestPasswordReset,
+  resendPasswordResetOtp,
+  verifyPasswordResetOtp,
+  resetPassword,
+};

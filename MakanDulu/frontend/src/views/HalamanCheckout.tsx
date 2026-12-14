@@ -1015,7 +1015,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
 
           <div className="flex items-center gap-2 px-3 py-1.5 bg-[#f0f3ff] rounded-xl border border-[#dee8ff]">
             <span className="material-symbols-outlined text-[#006c49] text-sm">verified_user</span>
-            <span className="text-xs font-bold text-[#111c2d]">GoPay • DANA • OVO • Bank BCA • COD</span>
+            <span className="text-xs font-bold text-[#111c2d]">GoPay • DANA • OVO • Transfer Bank • COD</span>
           </div>
         </div>
       </div>

@@ -21,11 +21,7 @@ const HalamanPembayaran: React.FC<HalamanPembayaranProps> = ({
   const [selectedBank, setSelectedBank] = useState<BankProvider>('Bank BCA');
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const ewalletOptions: { id: EWalletProvider; name: string; balance: string }[] = [
-    { id: 'GoPay', name: 'GoPay', balance: 'Saldo: Rp 245.000' },
-    { id: 'DANA', name: 'DANA', balance: 'Saldo: Rp 120.000' },
-    { id: 'OVO', name: 'OVO Cash', balance: 'Saldo: Rp 85.500' }
-  ];
+  const ewalletOptions: EWalletProvider[] = ['GoPay', 'DANA', 'OVO'];
 
   const bankOptions: BankProvider[] = [
     'Bank BCA',
@@ -106,8 +102,8 @@ const HalamanPembayaran: React.FC<HalamanPembayaranProps> = ({
             <div className="flex items-center gap-3">
               <span className="material-symbols-outlined text-xl text-[#a33900]">smartphone</span>
               <div>
-                <span className="text-xs font-black text-[#111c2d] block">E-Wallet (Instan & Tanpa Biaya)</span>
-                <span className="text-[11px] text-[#5a4138]">GoPay, DANA, OVO Terhubung</span>
+                <span className="text-xs font-black text-[#111c2d] block">E-Wallet (GoPay, DANA, OVO)</span>
+                <span className="text-[11px] text-[#5a4138]">GoPay, DANA, dan OVO melalui metode pembayaran masing-masing</span>
               </div>
             </div>
             <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
@@ -118,24 +114,31 @@ const HalamanPembayaran: React.FC<HalamanPembayaranProps> = ({
           </div>
 
           {selectedMethod === 'ewallet' && (
-            <div className="grid grid-cols-3 gap-2.5 mt-3 pt-3 border-t border-[#dee8ff]">
-              {ewalletOptions.map((ew) => (
-                <div
-                  key={ew.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedEWallet(ew.id);
-                  }}
-                  className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
-                    selectedEWallet === ew.id
-                      ? 'bg-white border-[#a33900] ring-2 ring-[#a33900]/20 shadow-xs'
-                      : 'bg-[#f0f3ff] border-[#dee8ff]'
-                  }`}
-                >
-                  <span className="text-xs font-black text-[#111c2d] block">{ew.name}</span>
-                  <span className="text-[10px] text-[#006c49] font-bold block mt-0.5">{ew.balance}</span>
-                </div>
-              ))}
+            <div className="mt-3 pt-3 border-t border-[#dee8ff]">
+              <div className="grid grid-cols-3 gap-2.5">
+                {ewalletOptions.map((ewallet) => (
+                  <button
+                    key={ewallet}
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setSelectedEWallet(ewallet);
+                    }}
+                    className={`p-2.5 rounded-xl border text-xs font-bold transition-all ${
+                      selectedEWallet === ewallet
+                        ? 'bg-white border-[#a33900] ring-2 ring-[#a33900]/20 shadow-xs'
+                        : 'bg-[#f0f3ff] border-[#dee8ff]'
+                    }`}
+                  >
+                    {ewallet}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-[#5a4138] mt-2">
+                {selectedEWallet === 'GoPay'
+                  ? 'Pembayaran akan dilanjutkan melalui GoPay.'
+                  : `Pembayaran ${selectedEWallet} menggunakan metode ${selectedEWallet} di Midtrans.`}
+              </p>
             </div>
           )}
         </div>

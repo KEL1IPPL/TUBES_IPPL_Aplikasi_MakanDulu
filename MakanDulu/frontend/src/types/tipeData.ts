@@ -91,6 +91,7 @@ declare global {
       pay: (
         token: string,
         callbacks?: {
+          enabledPayments?: string[];
           onSuccess?: (result: any) => void;
           onPending?: (result: any) => void;
           onError?: (error: any) => void;
@@ -159,6 +160,7 @@ export interface OrderRecord {
   paymentMethod: PaymentMethod;
   selectedProvider?: string;
   statusPembayaran?: string;
+  paymentExpiresAt?: string | null;
   statusPesananDb?: string;
   progressBar?: TrackingProgressBar;
   batasKonfirmasiAt?: string | null;

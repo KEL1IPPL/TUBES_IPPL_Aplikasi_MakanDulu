@@ -487,7 +487,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
                 </div>
 
                 <div className="space-y-3">
-                  {/* Option 1: E-Wallet (GoPay, DANA, OVO) */}
+                  {/* Option 1: E-Wallet */}
                   <div
                     className={`p-3.5 rounded-2xl border transition-all ${
                       selectedPayment === 'ewallet'
@@ -513,30 +513,31 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
                             </span>
                           </div>
                           <span className="text-[11px] text-[#5a4138]">
-                            Pembayaran digital instan terintegrasi
+                            GoPay, DANA, dan OVO melalui metode pembayaran masing-masing
                           </span>
                         </div>
                       </div>
                       <span className="material-symbols-outlined text-[#006c49]">wallet</span>
                     </label>
 
-                    {/* Dropdown Pemilihan Spesifik E-Wallet */}
                     {selectedPayment === 'ewallet' && (
                       <div className="mt-3 pt-2.5 border-t border-[#dee8ff]/80">
                         <label className="block text-[11px] font-bold text-[#111c2d] mb-1">
-                          Pilih Layanan E-Wallet:
+                          Pilih E-Wallet:
                         </label>
                         <select
                           value={selectedEWallet}
                           onChange={(e) => setSelectedEWallet(e.target.value as EWalletProvider)}
                           className="w-full px-3 py-2 bg-white rounded-xl text-xs font-bold border border-[#dee8ff] text-[#111c2d] outline-none focus:ring-2 focus:ring-[#006c49]"
                         >
-                          <option value="GoPay">🟢 GoPay (Saldo GoPay Instan)</option>
-                          <option value="DANA">🔵 DANA (Dompet Digital Indonesia)</option>
-                          <option value="OVO">🟣 OVO (OVO Cash & Points)</option>
+                          <option value="GoPay">GoPay</option>
+                          <option value="DANA">DANA</option>
+                          <option value="OVO">OVO</option>
                         </select>
                         <span className="text-[10px] text-[#5a4138] block mt-1">
-                          *Terhubung langsung dengan akun {selectedEWallet} Anda.
+                          {selectedEWallet === 'GoPay'
+                            ? 'Anda akan melanjutkan pembayaran melalui GoPay.'
+                            : `Pembayaran ${selectedEWallet} akan diproses melalui metode ${selectedEWallet} di Midtrans.`}
                         </span>
                       </div>
                     )}

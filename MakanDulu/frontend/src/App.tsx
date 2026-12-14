@@ -39,7 +39,13 @@ import HalamanKelolaVoucher from './components/halaman_kelola_voucher';
 import HalamanLaporanPenjualan from './components/halaman_laporan_penjualan';
 import { ProfilToko } from './views/ProfilToko';
 import { usePreferensiMakanan } from './hooks/usePreferensiMakanan';
-import apiClient, { getMenus, toggleMenuStatus, MenuApiItem, getProfilPengguna } from './services/apiClient';
+import apiClient, {
+  getMenus,
+  toggleMenuStatus,
+  MenuApiItem,
+  getProfilPengguna,
+  TrackingPesananData,
+} from './services/apiClient';
 
 const ALAMAT_KOSONG: DeliveryAddress = {
   label: 'Rumah',
@@ -52,6 +58,96 @@ const PREFERENSI_KOSONG: UserPreferences = {
   tastes: [],
   categories: [],
   dietary: [],
+};
+
+const buatOrderRecordDariTracking = (
+  data: TrackingPesananData,
+  alamatFallback: DeliveryAddress
+): OrderRecord => {
+  const statusRaw = String(data.statusPesanan || '').toLowerCase();
+  const metodePembayaran = String(data.metodePembayaran || 'E-Wallet (GoPay)');
+  const metodeLower = metodePembayaran.toLowerCase();
+  const isCOD = metodeLower.includes('cod') && !metodeLower.includes('non-cod');
+  const paymentMethod: PaymentMethod = isCOD
+    ? 'cod'
+    : metodeLower.includes('bank')
+    ? 'bank_va'
+    : 'ewallet';
+  let status: OrderRecord['status'] = 'menunggu_konfirmasi';
+
+  if (statusRaw.includes('menunggu pembayaran')) status = 'menunggu_pembayaran';
+  else if (statusRaw.includes('menunggu konfirmasi pembeli')) status = 'menunggu_konfirmasi_pembeli';
+  else if (statusRaw.includes('menunggu konfirmasi')) status = 'menunggu_konfirmasi';
+  else if (
+    statusRaw.includes('sedang disiapkan') ||
+    statusRaw.includes('disiapkan') ||
+    statusRaw.includes('diterima')
+  ) {
+    status = 'dimasak';
+  } else if (statusRaw.includes('antar')) status = 'diantar';
+  else if (statusRaw.includes('selesai')) status = 'selesai';
+  else if (statusRaw.includes('dibatalkan otomatis')) status = 'auto_batal_10mnt';
+  else if (statusRaw.includes('batal')) status = 'dibatalkan';
+
+  const items = (data.items || []).map((item) => ({
+    id: `c-${item.idDetailPesanan}`,
+    menuId: `menu-${item.idMenu}`,
+    name: item.namaMenu,
+    price: Number(item.hargaSatuan),
+    qty: Number(item.jumlah),
+    sublabel: item.modifier || 'Rasa Autentik Gurih',
+    restaurant: data.namaToko || 'Mitra MakanDulu',
+  }));
+  const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const total = Number(data.totalBayar ?? data.totalHarga ?? 0);
+  const discount = Number(data.totalDiskon || 0);
+  const extraCost = Math.max(0, total + discount - subtotal);
+  const serviceFee = extraCost >= 2000 ? 2000 : 0;
+  const orderTime = data.tanggalPemesanan
+    ? new Date(data.tanggalPemesanan).toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }) + ' WIB'
+    : 'Baru saja';
+
+  return {
+    id: `ord-${data.idPesanan}`,
+    idPesanan: data.idPesanan,
+    orderNumber: data.orderNumber || `MKD-${String(data.idPesanan).padStart(5, '0')}`,
+    midtransOrderId: data.midtransOrderId || undefined,
+    snapToken: data.snapToken || undefined,
+    items,
+    subtotal,
+    shippingFee: Math.max(0, extraCost - serviceFee),
+    serviceFee,
+    discount,
+    total,
+    kodeVoucher: data.kodeVoucher || null,
+    paymentMethod,
+    selectedProvider: metodePembayaran,
+    statusPembayaran: data.statusPembayaran || undefined,
+    paymentExpiresAt: data.paymentExpiresAt || null,
+    statusPesananDb: data.statusPesanan,
+    progressBar: data.progressBar,
+    batasKonfirmasiAt: data.batasKonfirmasiAt,
+    catatan: data.catatan || undefined,
+    address: {
+      label: 'Alamat Pengantaran',
+      street: data.alamatPengantaran || alamatFallback.street,
+      details: '',
+      notes: data.catatan || '',
+    },
+    status,
+    orderTime,
+    estimatedDeliveryTime: '15-20 Menit',
+    driverName: 'Pak Ahmad Fauzi',
+    driverPhone: '0812-9876-5432',
+    driverPlate: 'B 4821 KOP',
+    driverRating: 4.9,
+    podImageUrl: data.podImageUrl || data.buktiPengantaran?.pathFile || POD_PHOTO_URL,
+    catatanPengantaran: data.buktiPengantaran?.catatanPengantaran || null,
+    merchantTimerSeconds: data.remainingSeconds ?? 600,
+  };
 };
 
 export default function AplikasiUtama() {
@@ -96,7 +192,15 @@ export default function AplikasiUtama() {
   }, []);
 
   // Tab aktif ruang kerja
-  const [tabAktifPembeli, setTabAktifPembeli] = useState<PembeliTab>('katalog');
+  const [tabAktifPembeli, setTabAktifPembeli] = useState<PembeliTab>(() => {
+    const shouldOpenTracking =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('tab') === 'tracking';
+    if (shouldOpenTracking) {
+      return 'tracking';
+    }
+    return 'katalog';
+  });
   const [tabAktifPenjual, setTabAktifPenjual] = useState<PenjualTab>('dashboard');
 
   // Status modal preferensi & profil
@@ -257,81 +361,24 @@ useEffect(() => {
     try {
       const res = await apiClient.getPesananAktifTracking(idPembeli);
       if (res.success && res.data) {
-        const d = res.data;
-        const statusRaw = String(d.statusPesanan || '').toLowerCase();
-        let mappedStatus: OrderRecord['status'] = 'menunggu_konfirmasi';
-        if (statusRaw.includes('menunggu pembayaran')) mappedStatus = 'menunggu_pembayaran';
-        else if (statusRaw.includes('menunggu konfirmasi pembeli')) mappedStatus = 'menunggu_konfirmasi_pembeli';
-        else if (statusRaw.includes('menunggu konfirmasi')) mappedStatus = 'menunggu_konfirmasi';
-        else if (statusRaw.includes('sedang disiapkan') || statusRaw.includes('disiapkan') || statusRaw.includes('diterima')) mappedStatus = 'dimasak';
-        else if (statusRaw.includes('antar')) mappedStatus = 'diantar';
-        else if (statusRaw.includes('selesai')) mappedStatus = 'selesai';
-        else if (statusRaw.includes('batal')) mappedStatus = 'auto_batal_10mnt';
-
-        const isCodOrder =
-          String(d.metodePembayaran || '').toUpperCase().includes('COD') &&
-          !String(d.metodePembayaran || '').toUpperCase().includes('NON-COD');
-
-        const mappedItems: CartItem[] = (d.items || []).map((it: any) => ({
-          id: `c-${it.idDetailPesanan}`,
-          menuId: `menu-${it.idMenu}`,
-          name: it.namaMenu,
-          price: Number(it.hargaSatuan),
-          qty: it.jumlah,
-          sublabel: it.modifier || 'Rasa Autentik',
-          restaurant: d.namaToko || 'Mitra MakanDulu',
-        }));
-        const itemsSubtotal = mappedItems.reduce((sum, it) => sum + it.price * it.qty, 0);
-        const totalBayarDb = Number(d.totalBayar ?? d.totalHarga ?? 0);
-        const diskonDb = Number(d.totalDiskon || 0);
-        const biayaTambahan = Math.max(0, totalBayarDb + diskonDb - itemsSubtotal);
-        const serviceFeeDb = biayaTambahan >= 2000 ? 2000 : 0;
-        const shippingFeeDb = Math.max(0, biayaTambahan - serviceFeeDb);
-
-        setPesananSaatIni({
-          id: `ord-${d.idPesanan}`,
-          idPesanan: d.idPesanan,
-          orderNumber: d.orderNumber || `MKD-${String(d.idPesanan).padStart(5, '0')}`,
-          midtransOrderId: d.midtransOrderId || undefined,
-          items: mappedItems,
-          subtotal: itemsSubtotal,
-          shippingFee: shippingFeeDb,
-          serviceFee: serviceFeeDb,
-          discount: diskonDb,
-          total: totalBayarDb,
-          kodeVoucher: d.kodeVoucher || null,
-          paymentMethod: isCodOrder ? 'cod' : 'ewallet',
-          selectedProvider: d.metodePembayaran || 'Midtrans',
-          statusPembayaran: d.statusPembayaran || undefined,
-          statusPesananDb: d.statusPesanan,
-          progressBar: d.progressBar,
-          batasKonfirmasiAt: d.batasKonfirmasiAt,
-          catatan: d.catatan || undefined,
-          address: {
-            label: 'Alamat Pengantaran',
-            street: d.alamatPengantaran || alamatTujuanSaatIni.street,
-            details: '',
-            notes: d.catatan || '',
-          },
-          status: mappedStatus,
-          orderTime: d.tanggalPemesanan
-            ? new Date(d.tanggalPemesanan).toLocaleTimeString('id-ID', {
-                hour: '2-digit',
-                minute: '2-digit',
-              }) + ' WIB'
-            : 'Baru saja',
-          estimatedDeliveryTime: '15-20 Menit',
-          driverName: 'Pak Ahmad Fauzi',
-          driverPhone: '0812-9876-5432',
-          driverPlate: 'B 4821 KOP',
-          driverRating: 4.9,
-          podImageUrl: d.podImageUrl || d.buktiPengantaran?.pathFile || POD_PHOTO_URL,
-          catatanPengantaran: d.buktiPengantaran?.catatanPengantaran || null,
-          merchantTimerSeconds: d.remainingSeconds ?? 600,
-        });
+        setPesananSaatIni(buatOrderRecordDariTracking(res.data, alamatTujuanSaatIni));
       }
     } catch {
       // Abaikan gangguan sementara saat sinkronisasi tracking aktif
+    }
+  };
+
+  const bukaRincianPesanan = async (idPesanan: number) => {
+    try {
+      const response = await apiClient.getStatusPesananTracking(idPesanan);
+      setPesananSaatIni(buatOrderRecordDariTracking(response.data, alamatTujuanSaatIni));
+      setTabAktifPembeli('tracking');
+    } catch (error) {
+      tampilkanToast(
+        'Rincian Pesanan Tidak Tersedia',
+        error instanceof Error ? error.message : 'Gagal memuat rincian pesanan.',
+        true
+      );
     }
   };
 
@@ -539,7 +586,7 @@ useEffect(() => {
       total: totalFinal,
       kodeVoucher: meta?.kodeVoucher || null,
       paymentMethod: metodeBayar,
-      selectedProvider: namaPenyedia || 'GoPay',
+      selectedProvider: namaPenyedia || 'E-Wallet (GoPay)',
       statusPembayaran: meta?.statusPembayaran,
       statusPesananDb: meta?.statusPesanan || (initialStatus === 'menunggu_pembayaran' ? 'Menunggu Pembayaran' : 'Menunggu Konfirmasi Penjual'),
       batasKonfirmasiAt: meta?.batasKonfirmasiAt,
@@ -801,6 +848,7 @@ useEffect(() => {
             {tabAktifPembeli === 'riwayat' && (
               <HalamanRiwayatPesanan
                 orderHistory={pesananSaatIni ? [pesananSaatIni] : []}
+                onViewOrder={bukaRincianPesanan}
                 onBackToCatalog={() => {
                   setNamaTokoDilihat(null);
                   setTabAktifPembeli('katalog');

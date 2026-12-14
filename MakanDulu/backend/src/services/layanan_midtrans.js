@@ -5,10 +5,53 @@ require('dotenv').config();
 
 const serverKey = (
   process.env.MIDTRANS_SERVER_KEY ||
-  process.env.api_key_midtrans
+  process.env.api_key_midtrans || ''
 ).trim();
 
 const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+
+const normalisasiMetodePembayaran = (metodePembayaran) => {
+  const metode = String(metodePembayaran || '').trim().toLowerCase();
+
+  if (metode.includes('cod') && !metode.includes('non-cod')) {
+    return { metodePembayaran: 'COD', enabledPayments: [] };
+  }
+  if (
+    metode.includes('ewallet') ||
+    metode.includes('e-wallet') ||
+    metode.includes('qris') ||
+    metode.includes('gopay') ||
+    metode.includes('dana') ||
+    metode.includes('ovo') ||
+    metode === 'midtrans'
+  ) {
+    const penyedia = ['gopay', 'dana', 'ovo'].find((name) => metode.includes(name));
+    const namaPenyedia = penyedia === 'gopay' ? 'GoPay' : penyedia?.toUpperCase();
+    const enabledPayment = penyedia || (metode.includes('qris') ? 'qris' : 'gopay');
+    return {
+      metodePembayaran: namaPenyedia
+        ? `E-Wallet (${namaPenyedia})`
+        : enabledPayment === 'qris'
+        ? 'E-Wallet (QRIS)'
+        : 'E-Wallet (GoPay)',
+      enabledPayments: [enabledPayment],
+    };
+  }
+  if (metode.includes('bank bca')) {
+    return { metodePembayaran: 'Transfer Bank (Bank BCA)', enabledPayments: ['bca_va'] };
+  }
+  if (metode.includes('bank bni')) {
+    return { metodePembayaran: 'Transfer Bank (Bank BNI)', enabledPayments: ['bni_va'] };
+  }
+  if (metode.includes('bank mandiri')) {
+    return { metodePembayaran: 'Transfer Bank (Bank Mandiri)', enabledPayments: ['echannel'] };
+  }
+  if (metode.includes('bank lainnya')) {
+    return { metodePembayaran: 'Transfer Bank (Bank Lainnya)', enabledPayments: ['other_va'] };
+  }
+
+  return null;
+};
 
 // Inisialisasi Midtrans Snap API Client
 const snap = new midtransClient.Snap({
@@ -16,6 +59,9 @@ const snap = new midtransClient.Snap({
   serverKey: serverKey,
   clientKey: (process.env.MIDTRANS_CLIENT_KEY || '').trim(),
 });
+
+// Tanpa header ini, Get Status DANA mengembalikan transaction_id sebagai order_id.
+snap.httpClient.http_client.defaults.headers.get['transaction-source'] = 'SNAP_API';
 
 /**
  * Buat transaksi Snap Midtrans untuk pembayaran online (E-Wallet, VA, QRIS, Kartu).
@@ -31,8 +77,14 @@ const buatTransaksiSnap = async ({
   grossAmount,
   itemDetails = [],
   customerDetails = {},
+  enabledPayments,
 }) => {
+  if (!Array.isArray(enabledPayments) || enabledPayments.length === 0) {
+    throw new Error('Metode pembayaran Midtrans yang diizinkan wajib ditentukan.');
+  }
+
   const parameter = {
+    enabled_payments: enabledPayments,
     transaction_details: {
       order_id: orderId,
       gross_amount: Math.round(grossAmount),
@@ -74,25 +126,42 @@ const buatTransaksiSnap = async ({
 
 /**
  * Cek status transaksi pembayaran langsung dari server Midtrans.
- * @param {string} orderId
+ * @param {string} referensi transaction_id atau order_id
  * @returns {Promise<Object>}
  */
-const cekStatusTransaksi = async (orderId) => {
-  return await snap.transaction.status(orderId);
+const cekStatusTransaksi = async (referensi) => {
+  if (typeof referensi !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(referensi)) {
+    throw new Error('Referensi transaksi Midtrans tidak valid.');
+  }
+  return snap.transaction.status(referensi);
 };
 
-/**
- * Verifikasi webhook/notifikasi HTTP POST yang dikirim oleh Midtrans.
- * @param {Object} notificationBody
- * @returns {Promise<Object>}
- */
-const verifikasiNotifikasi = async (notificationBody) => {
-  return await snap.transaction.notification(notificationBody);
+const normalisasiWaktuKadaluarsaMidtrans = (expiryTime) => {
+  if (!expiryTime) return null;
+
+  const timestamp = String(expiryTime).trim();
+  const timestampWithSeparator = timestamp.includes('T')
+    ? timestamp
+    : timestamp.replace(' ', 'T');
+  const timestampWithTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestampWithSeparator)
+    ? timestampWithSeparator
+    : `${timestampWithSeparator}+07:00`;
+  const parsed = new Date(timestampWithTimezone);
+
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+};
+
+const isTransaksiBerhasil = (transactionStatus, fraudStatus) => {
+  const status = String(transactionStatus || '').toLowerCase();
+  const fraud = String(fraudStatus || '').toLowerCase();
+  return ['settlement', 'capture'].includes(status) && (!fraud || fraud === 'accept');
 };
 
 module.exports = {
   snap,
+  normalisasiMetodePembayaran,
   buatTransaksiSnap,
   cekStatusTransaksi,
-  verifikasiNotifikasi,
+  normalisasiWaktuKadaluarsaMidtrans,
+  isTransaksiBerhasil,
 };

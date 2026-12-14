@@ -1,5 +1,6 @@
 'use strict';
 
+const { sudahLunas } = require('../services/status_pembayaran');
 const db = require('../config/db');
 const layananNotifikasi = require('../services/layanan_notifikasi');
 
@@ -69,7 +70,7 @@ const selesaikanPesanan = async ({ idPesanan, idPembeli = null, otomatis = false
     }
 
     const cod = isMetodeCOD(pesanan.metodePembayaran);
-    if (!cod && pesanan.statusPembayaran !== 'Pembayaran Berhasil') {
+    if (!cod && !sudahLunas(pesanan.statusPembayaran)) {
       throw buatError(409, 'Pembayaran belum berhasil diproses sehingga dana belum dapat diteruskan.');
     }
 

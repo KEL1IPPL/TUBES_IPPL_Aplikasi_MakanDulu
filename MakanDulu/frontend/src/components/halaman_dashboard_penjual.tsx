@@ -47,9 +47,10 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
     }
   }, [userProfile?.id]);
 
-  // Muat daftar pesanan sekali saat dashboard dibuka / halaman di-refresh
   useEffect(() => {
     muatPesananPenjual();
+    const refresh = setInterval(muatPesananPenjual, 15000);
+    return () => clearInterval(refresh);
   }, [muatPesananPenjual]);
 
   // Countdown tick tiap 1 detik mengikuti batasKonfirmasiAt dari server
@@ -57,7 +58,7 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
     const ticker = setInterval(() => {
       setOrders((prev) =>
         prev.map((ord) => {
-          if (ord.statusPesanan !== 'Menunggu Konfirmasi Penjual') return ord;
+          if (!['diproses', 'Menunggu Konfirmasi Penjual'].includes(ord.statusPesanan)) return ord;
           if (ord.batasKonfirmasiAt) {
             const sisa = Math.max(
               0,
@@ -163,7 +164,7 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
     }
   };
 
-  const pesananMenunggu = orders.filter((o) => o.statusPesanan === 'Menunggu Konfirmasi Penjual');
+  const pesananMenunggu = orders.filter((o) => ['diproses', 'Menunggu Konfirmasi Penjual'].includes(o.statusPesanan));
   const pesananDimasak = orders.filter((o) =>
     ['Sedang Disiapkan', 'Pesanan Diterima oleh Penjual', 'Pesanan Disiapkan'].includes(o.statusPesanan)
   );
