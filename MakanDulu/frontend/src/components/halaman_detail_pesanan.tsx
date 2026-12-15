@@ -46,7 +46,7 @@ const HalamanDetailPesanan: React.FC<HalamanDetailPesananProps> = ({
       const res = await perbaruiStatusPesananTracking(order.idPesanan, 'Sedang Diantar');
       showToast(
         'Status Diperbarui: Sedang Diantar',
-        res.message || `Pesanan #${order.orderNumber} kini berstatus "Sedang Diantar".`
+        res.message || `Pesanan kini berstatus "Sedang Diantar".`
       );
       await onOrderUpdated();
       onBack();
@@ -100,7 +100,7 @@ const HalamanDetailPesanan: React.FC<HalamanDetailPesananProps> = ({
           </button>
           <div>
             <h2 className="text-lg sm:text-xl font-black text-[#111c2d]">
-              Detail Pesanan #{order.orderNumber}
+              Detail Pesanan
             </h2>
             <p className="text-xs text-[#5a4138]">
               Waktu Pesan: {order.orderTime} • Pembayaran: <strong>{order.paymentType}</strong>
@@ -248,7 +248,6 @@ const HalamanDetailPesanan: React.FC<HalamanDetailPesananProps> = ({
         <div className="fixed inset-0 z-50 bg-[#111c2d]/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <HalamanFormBuktiPengantaran
             idPesanan={formBuktiInfo.idPesanan}
-            orderNumber={formBuktiInfo.orderNumber}
             existingPhotoUrl={formBuktiInfo.existingBukti?.pathFile}
             existingCatatan={formBuktiInfo.existingBukti?.catatanPengantaran}
             allowedFormats={formBuktiInfo.allowedFormats}

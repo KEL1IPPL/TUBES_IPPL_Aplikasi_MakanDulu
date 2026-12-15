@@ -91,7 +91,7 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
       if (showToast) {
         showToast(
           'Pesanan Diterima!',
-          res.message || `Pesanan #${ord.orderNumber} kini berstatus "Sedang Disiapkan".`
+          res.message || `Pesanan kini berstatus "Sedang Disiapkan".`
         );
       }
       await muatPesananPenjual();
@@ -116,7 +116,7 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
       if (showToast) {
         showToast(
           'Pesanan Dibatalkan Otomatis',
-          `Waktu konfirmasi 10 menit untuk #${ord.orderNumber} habis. Notifikasi dikirim ke pembeli & penjual.`,
+          `Waktu konfirmasi 10 menit habis. Notifikasi dikirim ke pembeli & penjual.`,
           true
         );
       }
@@ -146,7 +146,7 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
       if (showToast) {
         showToast(
           'Status Diperbarui: Sedang Diantar',
-          res.message || `Pesanan #${ord.orderNumber} kini berstatus "Sedang Diantar".`
+          res.message || `Pesanan kini berstatus "Sedang Diantar".`
         );
       }
       await muatPesananPenjual();
@@ -271,7 +271,6 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
                       <span className="px-2.5 py-0.5 rounded-md bg-[#a33900] text-white text-[10px] font-black uppercase tracking-wider">
                         Pesanan Masuk Baru!
                       </span>
-                      <span className="text-xs font-mono font-bold text-[#111c2d]">#{ord.orderNumber}</span>
                       <span
                         className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
                           ord.isCOD
@@ -374,9 +373,6 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
             >
               <div className="space-y-2 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-lg bg-[#fff2e6] text-[#a33900] font-black text-xs">
-                    #{ord.orderNumber}
-                  </span>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#ffedd5] text-[#9a3412]">
                     Disiapkan ({ord.statusPesanan})
                   </span>
@@ -453,9 +449,6 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
             >
               <div className="space-y-1.5 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-lg bg-[#6ffbbe]/40 text-[#004d33] font-black text-xs">
-                    #{ord.orderNumber}
-                  </span>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#d1fae5] text-[#065f46]">
                     {ord.statusPesanan}
                   </span>
@@ -512,9 +505,6 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
                 )}
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-black text-[#111c2d]">
-                      #{ord.orderNumber}
-                    </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-[#e0e7ff] text-[#3730a3] text-[11px] font-bold">
                       Menunggu Konfirmasi Pembeli
                     </span>

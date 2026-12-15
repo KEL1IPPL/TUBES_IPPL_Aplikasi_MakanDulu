@@ -115,7 +115,7 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
       const res = await konfirmasiPesananPenjual(ord.idPesanan);
       showToast(
         'Pesanan Diterima!',
-        res.message || `Pesanan #${ord.orderNumber} kini berstatus "Sedang Disiapkan" & timer dihentikan.`
+        res.message || `Pesanan kini berstatus "Sedang Disiapkan" & timer dihentikan.`
       );
       await muatPesanan(false);
     } catch (err) {
@@ -131,14 +131,14 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
   };
 
   const handleRejectOrder = async (ord: PenjualOrderItem) => {
-    if (!window.confirm(`Tolak pesanan #${ord.orderNumber}? Kuota voucher akan dipulihkan jika pesanan memakainya.`)) {
+    if (!window.confirm(`Tolak pesanan ini? Kuota voucher akan dipulihkan jika pesanan memakainya.`)) {
       return;
     }
 
     setProcessingId(ord.idPesanan);
     try {
       const res = await tolakPesananPenjual(ord.idPesanan);
-      showToast('Pesanan Ditolak', res.message || `Pesanan #${ord.orderNumber} telah dibatalkan.`);
+      showToast('Pesanan Ditolak', res.message || `Pesanan telah dibatalkan.`);
       await muatPesanan(false);
     } catch (err) {
       showToast(
@@ -182,7 +182,7 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
       await simulasiWaktuHabis(ord.idPesanan);
       showToast(
         'Dibatalkan Otomatis (Waktu Habis)',
-        `Pesanan #${ord.orderNumber} dibatalkan otomatis & notifikasi dikirim ke pembeli serta penjual.`,
+        `Pesanan dibatalkan otomatis & notifikasi dikirim ke pembeli serta penjual.`,
         true
       );
       await muatPesanan(false);
@@ -339,9 +339,6 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
                   {/* Order Top Bar */}
                   <div className="flex items-center justify-between pb-3 border-b border-[#f0f3ff] gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-extrabold text-[#111c2d] bg-[#f0f3ff] px-2 py-0.5 rounded-lg border border-[#dee8ff]">
-                        #{ord.orderNumber}
-                      </span>
                       <span className="text-[11px] text-[#5a4138]">{ord.orderTime}</span>
                     </div>
 

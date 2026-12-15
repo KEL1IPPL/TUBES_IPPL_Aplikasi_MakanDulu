@@ -114,6 +114,7 @@ CREATE TABLE Voucher (
     kodeVoucher VARCHAR(50) NOT NULL,
     jenisDiskon ENUM('Persentase', 'Nominal') NOT NULL,
     nilaiDiskon DECIMAL(12,2) NOT NULL,
+    minimalBelanja INT UNSIGNED NOT NULL DEFAULT 0,
     kuota INT NOT NULL,
     tanggalBerakhir DATETIME NOT NULL,
     statusAktif BOOLEAN NOT NULL DEFAULT TRUE,

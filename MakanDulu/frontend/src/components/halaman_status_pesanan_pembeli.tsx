@@ -241,7 +241,7 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
           } else if (nextStatus === 'dimasak') {
             showToast(
               'Pesanan Diterima Penjual!',
-              `Resto telah mengonfirmasi pesanan #${d.orderNumber || currentOrder.orderNumber}. Status saat ini: Sedang Disiapkan.`
+              `Resto telah mengonfirmasi pesanan. Status saat ini: Sedang Disiapkan.`
             );
           } else if (nextStatus === 'diantar') {
             showToast(
@@ -256,7 +256,7 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
           } else if (nextStatus === 'selesai') {
             showToast(
               'Pesanan Selesai!',
-              `Pesanan #${d.orderNumber || currentOrder.orderNumber} telah diterima.`
+              `Pesanan telah diterima.`
             );
           } else if (nextStatus === 'auto_batal_10mnt') {
             showToast(
@@ -765,7 +765,7 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl font-extrabold text-[#111c2d]">
-                Status Pesanan #{order.orderNumber}
+                Status Pesanan
               </h1>
               {getHeaderBadge()}
             </div>
@@ -1487,7 +1487,6 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
             ) : (
               <div id="form_ulasan" ref={reviewFormRef}>
                 <FormUlasan
-                  orderNumber={order.orderNumber || `MKD-${order.idPesanan || order.id}`}
                   restaurantName={restaurantName}
                   menuItems={(order.items || []).map((item: any) => ({
                     namaMenu: item.name,

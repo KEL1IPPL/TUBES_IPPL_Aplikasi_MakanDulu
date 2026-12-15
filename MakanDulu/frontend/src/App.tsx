@@ -47,6 +47,9 @@ import apiClient, {
   TrackingPesananData,
 } from './services/apiClient';
 
+// Notifikasi lama di database masih bisa memuat kode pesanan.
+const tanpaNomorPesanan = (teks: string) => teks.replace(/\s*#?MKD?-\d+\b/gi, '').trim();
+
 const ALAMAT_KOSONG: DeliveryAddress = {
   label: 'Rumah',
   street: '',
@@ -425,7 +428,11 @@ useEffect(() => {
       try {
         const res = await apiClient.getNotifikasiPengguna(peranPengguna, profilPengguna.id);
         if (res.success && Array.isArray(res.data)) {
-          setDaftarNotifikasi(res.data);
+          setDaftarNotifikasi(res.data.map((n) => ({
+            ...n,
+            judul: tanpaNomorPesanan(n.judul),
+            pesan: tanpaNomorPesanan(n.pesan),
+          })));
           setUnreadNotifCount(res.unreadCount || 0);
 
           const latest = res.data[0];
@@ -478,8 +485,8 @@ useEffect(() => {
   const tampilkanToast = (judul: string, pesan: string, apakahError = false) => {
     setPemberitahuanToast({
       tampil: true,
-      judul,
-      pesan,
+      judul: tanpaNomorPesanan(judul),
+      pesan: tanpaNomorPesanan(pesan),
       apakahError
     });
   };
@@ -882,7 +889,7 @@ useEffect(() => {
                     setTabAktifPembeli('keranjang');
                     tampilkanToast(
                       'Menu Ditambahkan ke Keranjang',
-                      `Pesanan #${order.orderNumber || order.idPesanan} siap dipesan ulang.`
+                      `Pesanan siap dipesan ulang.`
                     );
                   }
                 }}

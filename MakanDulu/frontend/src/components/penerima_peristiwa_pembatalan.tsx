@@ -29,7 +29,7 @@ const PenerimaPeristiwaPembatalan: React.FC<PenerimaPeristiwaPembatalanProps> = 
         if (showToast) {
           showToast(
             'Peristiwa Pembatalan Diterima (Sequence 08D)',
-            `Pesanan #${e.detail.orderNumber} otomatis dibatalkan: ${e.detail.reason}`,
+            `Pesanan otomatis dibatalkan: ${e.detail.reason}`,
             true
           );
         }
@@ -66,7 +66,6 @@ const PenerimaPeristiwaPembatalan: React.FC<PenerimaPeristiwaPembatalanProps> = 
       {lastEvent && (
         <div className="p-3 bg-[#ffdad6]/40 rounded-xl border border-[#ffb4ab] text-[#ba1a1a] text-[11px] font-mono space-y-1">
           <p className="font-bold">Peristiwa Pembatalan Terakhir Diterima:</p>
-          <p>• ID Pesanan: #{lastEvent.orderNumber}</p>
           <p>• Alasan: {lastEvent.reason}</p>
           <p>• Pemicu: {lastEvent.triggeredBy}</p>
           <p>• Pengembalian Dana: {lastEvent.refundStatus}</p>

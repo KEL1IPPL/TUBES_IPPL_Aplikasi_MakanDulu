@@ -49,7 +49,6 @@ const convertToWebpDataUrl = async (file: File): Promise<string> => {
 };
 
 export interface FormUlasanProps {
-  orderNumber: string;
   restaurantName: string;
   menuItems?: Array<{ namaMenu: string; jumlah?: number }>;
   onSubmitReview: (rating: number, tags: string[], comment: string, photoUrl?: string) => Promise<void> | void;
@@ -58,7 +57,6 @@ export interface FormUlasanProps {
 }
 
 const FormUlasan: React.FC<FormUlasanProps> = ({
-  orderNumber,
   restaurantName,
   menuItems = [],
   onSubmitReview,
@@ -139,7 +137,7 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
         <span className="material-symbols-outlined text-5xl text-[#006c49]">task_alt</span>
         <h3 className="text-lg font-extrabold text-[#111c2d]">Terima Kasih Atas Ulasan Anda</h3>
         <p className="text-xs text-[#5a4138]">
-          Ulasan Anda untuk pesanan #{orderNumber} berhasil disimpan.
+          Ulasan Anda berhasil disimpan.
         </p>
         {onCancel && (
           <button
@@ -164,7 +162,7 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
           <div>
             <h3 className="text-base font-extrabold text-[#111c2d]">Beri Ulasan Hidangan</h3>
             <p className="text-[11px] text-[#5a4138]">
-              Pesanan #{orderNumber} • {restaurantName}
+              Pesanan • {restaurantName}
             </p>
             {menuItems.length > 0 && (
               <p className="text-[10px] text-[#5a4138] mt-1">

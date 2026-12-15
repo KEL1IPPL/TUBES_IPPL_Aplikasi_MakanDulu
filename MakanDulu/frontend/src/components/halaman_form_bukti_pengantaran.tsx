@@ -17,7 +17,6 @@ import {
  */
 export interface HalamanFormBuktiPengantaranProps {
   idPesanan: number;
-  orderNumber: string;
   existingPhotoUrl?: string | null;
   existingCatatan?: string | null;
   allowedFormats?: string[];
@@ -29,7 +28,6 @@ export interface HalamanFormBuktiPengantaranProps {
 
 const HalamanFormBuktiPengantaran: React.FC<HalamanFormBuktiPengantaranProps> = ({
   idPesanan,
-  orderNumber,
   existingPhotoUrl,
   existingCatatan,
   allowedFormats = ['JPG', 'JPEG', 'PNG', 'WEBP'],
@@ -100,7 +98,7 @@ const HalamanFormBuktiPengantaran: React.FC<HalamanFormBuktiPengantaranProps> = 
       if (showToast) {
         showToast(
           'Bukti Pengantaran Terkirim!',
-          res.message || `Status pesanan #${orderNumber} kini "Menunggu Konfirmasi Pembeli".`
+          res.message || `Status pesanan kini "Menunggu Konfirmasi Pembeli".`
         );
       }
       await onSaveProof(res.data);
@@ -140,7 +138,7 @@ const HalamanFormBuktiPengantaran: React.FC<HalamanFormBuktiPengantaranProps> = 
               Form Bukti Pengantaran
             </h3>
             <p className="text-[11px] text-[#5a4138]">
-              Unggah bukti foto pesanan #{orderNumber} ke pembeli
+              Unggah foto bukti pengantaran
             </p>
           </div>
         </div>

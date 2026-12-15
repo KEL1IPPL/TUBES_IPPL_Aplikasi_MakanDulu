@@ -183,130 +183,33 @@ const hitungLevenshtein = (a, b) => {
   return dp[m][n];
 };
 
-const evaluasiKecocokanMenu = (menu, queryLower, queryTokens, prefIdSet) => {
-  if (!queryLower) {
-    return { cocok: true, isFuzzyMatch: false, skor: menu.isAvailable ? 10 : 1 };
-  }
-
-  const namaLower = String(menu.name || '').toLowerCase();
-  const tokoLower = String(menu.restaurant || '').toLowerCase();
-  const katLower = String(menu.category || '').toLowerCase().replace(/[-_]+/g, ' ');
-  const rasaLower = (menu.tasteCategory || []).join(' ').toLowerCase();
-  const deskripsiLower = String(menu.description || '').toLowerCase();
-
-  const wordsNama = namaLower.split(/[^a-z0-9]+/).filter(Boolean);
-  const wordsToko = tokoLower.split(/[^a-z0-9]+/).filter(Boolean);
-  const wordsKategori = `${katLower} ${rasaLower}`.split(/[^a-z0-9]+/).filter(Boolean);
-  const wordsKandidat = [...wordsNama, ...wordsToko, ...wordsKategori];
-
+// Nama restoran dicocokkan terpisah agar seluruh isi toko tidak ikut muncul.
+const evaluasiKecocokanMenu = (menu, query, tokens, prefIdSet) => {
+  const nama = menu.name.toLowerCase();
+  const kataNama = nama.split(/[^a-z0-9]+/).filter(Boolean);
+  const atribut = [menu.category, ...menu.tasteCategory, menu.description]
+    .join(' ').toLowerCase().split(/[^a-z0-9]+/);
   let skor = 0;
-  let isExactOrSubstring = false;
+  let isFuzzyMatch = false;
+  if (!query) return { cocok: true, skor, isFuzzyMatch };
+  if (!tokens.length) return { cocok: false };
 
-  if (namaLower === queryLower) {
-    skor += 240;
-    isExactOrSubstring = true;
-  } else if (namaLower.startsWith(queryLower)) {
-    skor += 185;
-    isExactOrSubstring = true;
-  } else if (namaLower.includes(queryLower)) {
-    skor += 155;
-    isExactOrSubstring = true;
-  } else if (tokoLower.includes(queryLower)) {
-    skor += 130;
-    isExactOrSubstring = true;
-  } else if (katLower.includes(queryLower) || rasaLower.includes(queryLower)) {
-    skor += 85;
-    isExactOrSubstring = true;
-  } else if (deskripsiLower.includes(queryLower)) {
-    skor += 55;
-    isExactOrSubstring = true;
+  for (const token of tokens) {
+    if (kataNama.includes(token)) skor += 60;
+    else if (kataNama.some((kata) => kata.startsWith(token))) skor += 40;
+    else if (atribut.includes(token)) skor += 15;
+    else if (token.length >= 4 && kataNama.some((kata) =>
+      Math.abs(kata.length - token.length) <= 1 && hitungLevenshtein(token, kata) <= 1
+    )) {
+      skor += 10;
+      isFuzzyMatch = true;
+    } else return { cocok: false };
   }
-
-  let matchedTokenExact = 0;
-  let matchedTokenFuzzy = 0;
-  let sumBestSim = 0;
-  let maxSingleSim = 0;
-
-  for (const tok of queryTokens) {
-    let tokenMatched = false;
-
-    if (wordsNama.includes(tok)) {
-      skor += 35;
-      matchedTokenExact++;
-      tokenMatched = true;
-      sumBestSim += 1;
-      maxSingleSim = Math.max(maxSingleSim, 1);
-    } else if (tok.length >= 3 && namaLower.includes(tok)) {
-      skor += 25;
-      matchedTokenExact++;
-      tokenMatched = true;
-      sumBestSim += 0.92;
-      maxSingleSim = Math.max(maxSingleSim, 0.92);
-    } else if (tok.length >= 3 && tokoLower.includes(tok)) {
-      skor += 20;
-      matchedTokenExact++;
-      tokenMatched = true;
-      sumBestSim += 0.85;
-      maxSingleSim = Math.max(maxSingleSim, 0.85);
-    } else if (tok.length >= 3 && (katLower.includes(tok) || rasaLower.includes(tok) || deskripsiLower.includes(tok))) {
-      skor += 12;
-      matchedTokenExact++;
-      tokenMatched = true;
-      sumBestSim += 0.72;
-      maxSingleSim = Math.max(maxSingleSim, 0.72);
-    }
-
-    if (!tokenMatched && tok.length >= 3) {
-      let bestSim = 0;
-      let bestFromName = false;
-      for (const cand of wordsKandidat) {
-        if (cand.length < 3) continue;
-        const dist = hitungLevenshtein(tok, cand);
-        const sim = 1 - dist / Math.max(tok.length, cand.length);
-        if (sim > bestSim) {
-          bestSim = sim;
-          bestFromName = wordsNama.includes(cand) || wordsToko.includes(cand);
-        }
-      }
-      sumBestSim += bestSim;
-      maxSingleSim = Math.max(maxSingleSim, bestSim);
-
-      if (bestSim >= 0.65 && bestFromName) {
-        matchedTokenFuzzy++;
-        skor += Math.round(bestSim * 45);
-      } else if (bestSim >= 0.75) {
-        matchedTokenFuzzy++;
-        skor += Math.round(bestSim * 28);
-      }
-    }
-  }
-
-  const totalMatched = matchedTokenExact + matchedTokenFuzzy;
-  const avgSim = queryTokens.length > 0 ? sumBestSim / queryTokens.length : 0;
-
-  let cocok = isExactOrSubstring;
-  if (!cocok && queryTokens.length === 1) {
-    cocok = matchedTokenFuzzy > 0 || maxSingleSim >= 0.66;
-  } else if (!cocok && queryTokens.length > 1) {
-    cocok =
-      totalMatched === queryTokens.length ||
-      (matchedTokenFuzzy > 0 && maxSingleSim >= 0.78 && avgSim >= 0.45);
-  }
-
-  if (!cocok) {
-    return { cocok: false, isFuzzyMatch: false, skor: 0 };
-  }
-
-  // Bonus kesesuaian dengan preferensi pembeli & ketersediaan stok untuk peringkat relevansi
-  if (prefIdSet.has(menu.id)) skor += 14;
-  if (menu.isAvailable) skor += 10;
-  skor += Math.round((menu.rating || 0) * 2);
-
-  return {
-    cocok: true,
-    isFuzzyMatch: !isExactOrSubstring && matchedTokenExact === 0,
-    skor,
-  };
+  if (nama === query) skor += 200;
+  else if (nama.startsWith(query)) skor += 100;
+  else if (nama.includes(query)) skor += 75;
+  if (prefIdSet.has(menu.id)) skor += 3;
+  return { cocok: true, skor, isFuzzyMatch };
 };
 
 const getKatalogRekomendasi = async (req, res) => {
@@ -449,16 +352,17 @@ const searchKatalog = async (req, res) => {
         ? allMenus.filter((m) => normalizeCategory(m.category).includes(normalizeCategory(kategori)))
         : allMenus;
 
-    const queryLower = query.toLowerCase();
+    const queryLower = query.toLowerCase().replace(/\s+/g, ' ');
     const queryTokens = queryLower.split(/[^a-z0-9]+/).filter(Boolean);
 
-    // 3. cek apakah hasil query ada yang cocok (exact, substring, restoran, atau fuzzy typo seperti "pysang gorenf")
-    const hasilBerSkor = kandidatMenus
+    const kandidatCocok = kandidatMenus
       .map((menu) => ({
         menu,
         evalRes: evaluasiKecocokanMenu(menu, queryLower, queryTokens, prefIdSet),
       }))
-      .filter((entry) => entry.evalRes.cocok)
+      .filter((entry) => entry.evalRes.cocok);
+    const cocokLangsung = kandidatCocok.filter((entry) => !entry.evalRes.isFuzzyMatch);
+    const hasilBerSkor = (cocokLangsung.length ? cocokLangsung : kandidatCocok)
       .sort((a, b) => {
         if (b.evalRes.skor !== a.evalRes.skor) return b.evalRes.skor - a.evalRes.skor;
         if (a.menu.isAvailable !== b.menu.isAvailable) return a.menu.isAvailable ? -1 : 1;
@@ -479,40 +383,21 @@ const searchKatalog = async (req, res) => {
     const allToko = tokoRows.map(mapTokoRow);
     const matchedPenjualIds = new Set(hasilBerSkor.map((e) => e.menu.idPenjual));
     const restoranCocok = queryLower
-      ? allToko.filter(
-          (toko) =>
-            toko.name.toLowerCase().includes(queryLower) ||
-            matchedPenjualIds.has(toko.idPenjual)
+      ? allToko.filter((toko) =>
+          toko.name.toLowerCase().includes(queryLower) || matchedPenjualIds.has(toko.idPenjual)
         )
       : [];
 
-    // jika ada -> tampilkan daftar menu/restoran paling relevan (urut dari skor tertinggi)
-    if (hasilBerSkor.length > 0) {
-      const hasil = hasilBerSkor.map((e) => e.menu);
-      const isFuzzyMatch = hasilBerSkor.every((e) => e.evalRes.isFuzzyMatch);
-      return res.status(200).json({
-        success: true,
-        ditemukan: true,
-        isFuzzyMatch,
-        kataKunci: query,
-        totalHasil: hasil.length,
-        data: hasil,
-        restoranCocok,
-        rekomendasiAlternatif: [],
-        preferensi,
-      });
-    }
-
-    // jika tidak ada -> tampilkan menu rekomendasi makanan sesuai preferensi Pembeli
+    const hasil = hasilBerSkor.map((entry) => entry.menu);
     return res.status(200).json({
       success: true,
-      ditemukan: false,
-      isFuzzyMatch: false,
+      ditemukan: hasil.length > 0 || restoranCocok.length > 0,
+      isFuzzyMatch: hasil.length > 0 && hasilBerSkor[0].evalRes.isFuzzyMatch,
       kataKunci: query,
-      message: 'Menu tidak ditemukan',
-      data: [],
-      restoranCocok: [],
-      rekomendasiAlternatif: rekomendasiPreferensi,
+      totalHasil: hasil.length,
+      data: hasil,
+      restoranCocok,
+      rekomendasiAlternatif: [],
       preferensi,
     });
   } catch (error) {

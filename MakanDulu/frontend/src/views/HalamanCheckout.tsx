@@ -81,7 +81,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
     setMenuDetailTerpilih(menu);
   };
 
-  const [filterKategoriAktif] = useState('all');
   const [metodePembayaranDipilih, setMetodePembayaranDipilih] = useState<PaymentMethod>('ewallet');
   const [ewalletDipilih, setEwalletDipilih] = useState<EWalletProvider>('GoPay');
   const [bankDipilih, setBankDipilih] = useState<BankProvider>('Bank BCA');
@@ -158,55 +157,44 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
     }
   };
 
-  // Jalankan pencarian via katalog_controller (Diagram Pencarian Normal & Salah Ketik / Preferensi)
-  const jalankanPencarian = async (query: string, silentToast = false) => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-      setIsModePencarian(false);
-      setHasilPencarian(null);
-      return;
-    }
-
-    const requestId = ++searchRequestIdRef.current;
-    setIsModePencarian(true);
-    setSedangMencari(true);
-
-    try {
-      const res = await apiClient.searchKatalog(trimmed, filterKategoriAktif, buyerId);
-      if (requestId !== searchRequestIdRef.current) return;
-      setHasilPencarian(res);
-      if (!silentToast) {
-        if (res.ditemukan) {
-          showToast(
-            'Pencarian Berhasil',
-            res.isFuzzyMatch
-              ? `Menampilkan ${res.totalHasil ?? res.data.length} menu terdekat yang relevan.`
-              : `Ditemukan ${res.totalHasil ?? res.data.length} menu.`
-          );
-        } else {
-          showToast('Menu Tidak Ditemukan', 'Menampilkan rekomendasi alternatif sesuai preferensi.', true);
-        }
-      }
-    } catch (err) {
-      if (requestId !== searchRequestIdRef.current) return;
-      console.error('Error saat pencarian katalog:', err);
-      if (!silentToast) {
-        showToast('Pencarian Gagal', 'Gagal memproses pencarian katalog ke backend.', true);
-      }
-    } finally {
-      if (requestId === searchRequestIdRef.current) {
-        setSedangMencari(false);
-      }
-    }
-  };
-
   const resetPencarian = () => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     searchRequestIdRef.current++;
     setKataKunciPencarian('');
     setIsModePencarian(false);
+    setSedangMencari(false);
     setHasilPencarian(null);
+  };
+
+  useEffect(() => () => {
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchRequestIdRef.current++;
+  }, []);
+
+  const jalankanPencarian = async (query: string) => {
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    if (!query.trim()) return resetPencarian();
+    const requestId = ++searchRequestIdRef.current;
+    setIsModePencarian(true);
+    setSedangMencari(true);
+    try {
+      const hasil = await apiClient.searchKatalog(query.trim(), 'all', buyerId);
+      if (requestId === searchRequestIdRef.current) setHasilPencarian(hasil);
+    } catch {
+      if (requestId === searchRequestIdRef.current) setHasilPencarian(null);
+    } finally {
+      if (requestId === searchRequestIdRef.current) setSedangMencari(false);
+    }
+  };
+
+  const ubahPencarian = (query: string) => {
+    if (!query.trim()) return resetPencarian();
+    setKataKunciPencarian(query);
+    setIsModePencarian(true);
+    setSedangMencari(true);
+    searchRequestIdRef.current++;
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchDebounceRef.current = setTimeout(() => jalankanPencarian(query), 350);
   };
 
   // Fungsi internal menambahkan item ke keranjang
@@ -495,23 +483,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
 
   const daftarTokoAktif = storeList || [];
 
-  // Menu tersaring pencarian & tombol filter
-  const menuTersaring = menuList.filter((item) => {
-    const cocokPencarian =
-      !kataKunciPencarian.trim() ||
-      item.name.toLowerCase().includes(kataKunciPencarian.toLowerCase()) ||
-      item.description.toLowerCase().includes(kataKunciPencarian.toLowerCase()) ||
-      item.restaurant.toLowerCase().includes(kataKunciPencarian.toLowerCase());
-    if (!cocokPencarian) return false;
-
-    if (filterKategoriAktif === 'ayam-bebek') return item.category === 'ayam-bebek';
-    if (filterKategoriAktif === 'sambal') return item.tasteCategory.includes('pedas');
-    if (filterKategoriAktif === 'mie-bakso') return item.category === 'mie-bakso';
-    if (filterKategoriAktif === 'rating') return item.rating >= 4.8;
-    if (filterKategoriAktif === 'harga') return item.price < 30000;
-    return true;
-  });
-
   return (
     <div className="flex flex-col w-full relative">
       {/* ========================================================================= */}
@@ -527,7 +498,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
             <input
               type="text"
               value={kataKunciPencarian}
-              onChange={(e) => setKataKunciPencarian(e.target.value)}
+              onChange={(e) => ubahPencarian(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   jalankanPencarian(kataKunciPencarian);
@@ -570,17 +541,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
         <section className="w-full px-4 sm:px-6 lg:px-12 py-6 max-w-7xl mx-auto">
           <HalamanHasilPencarian
             searchQuery={kataKunciPencarian}
-            onSearchChange={(q) => {
-              setKataKunciPencarian(q);
-              if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-              if (!q.trim()) {
-                jalankanPencarian('');
-                return;
-              }
-              searchDebounceRef.current = setTimeout(() => {
-                jalankanPencarian(q, true);
-              }, 350);
-            }}
             onResetSearch={resetPencarian}
             isSearching={sedangMencari}
             searchResult={hasilPencarian}
@@ -590,7 +550,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
               resetPencarian();
               onOpenStoreProfile && onOpenStoreProfile(storeName);
             }}
-            userPreferences={userPreferences}
           />
         </section>
       ) : (
@@ -754,6 +713,8 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
           </div>
         </div>
       </section>
+        </>
+      )}
 
       {/* ========================================================================= */}
       {/* 3. KERANJANG KECIL MENGAMBANG DI KANAN */}
@@ -981,7 +942,8 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
         </div>
       )}
 
-
+      {!isModePencarian && (
+      <>
       {/* Konteks Alamat & Metode Pembayaran Ringkas */}
       <div className="w-full bg-white shadow-2xs border-b border-[#dee8ff]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -1059,7 +1021,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
 
           {/* Grid Menu Utama (Spacious Responsive Grid) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-            {menuTersaring.map((item) => (
+            {menuList.map((item) => (
               <div
                 key={item.id}
                 className={`rounded-3xl p-4 border shadow-xs transition-all flex flex-col justify-between group ${
@@ -1229,8 +1191,8 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
           </div>
         </div>
       </main>
-    </>
-  )}
+      </>
+      )}
 
   {/* Boundary: Halaman Detail Menu sesuai Robustness & Sequence Diagram */}
   <HalamanDetailMenu

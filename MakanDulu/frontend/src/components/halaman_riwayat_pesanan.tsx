@@ -238,9 +238,6 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
                 {/* Header Kartu Pesanan */}
                 <div className="flex items-start sm:items-center justify-between pb-3 border-b border-[#f0f3ff] gap-2">
                   <div>
-                    <span className="text-xs font-mono font-bold text-[#a33900] block">
-                      Pesanan #{ord.orderNumber || `MKD-${ord.idPesanan}`}
-                    </span>
                     <span className="text-[11px] text-[#5a4138]">
                       {ord.orderTime || ord.tanggalPemesanan || 'Hari ini'}
                     </span>
@@ -455,7 +452,6 @@ const HalamanRiwayatPesanan: React.FC<HalamanRiwayatPesananProps> = ({
         <div className="fixed inset-0 z-50 bg-[#111c2d]/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="bg-white max-w-lg w-full rounded-3xl p-6 sm:p-7 shadow-2xl border border-[#dee8ff] max-h-[90vh] overflow-y-auto">
             <FormUlasan
-              orderNumber={pesananDiulas.konteksUlasan.orderNumber}
               restaurantName={pesananDiulas.konteksUlasan.namaToko}
               menuItems={pesananDiulas.konteksUlasan.items}
               onSubmitReview={tanganiKirimUlasan}
