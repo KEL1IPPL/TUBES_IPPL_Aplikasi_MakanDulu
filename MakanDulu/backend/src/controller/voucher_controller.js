@@ -370,6 +370,64 @@ const perbaruiVoucher = async (req, res) => {
   }
 };
 
+const aturStatusVoucher = async (req, res) => {
+  const idPenjual = ambilIdPenjual(req, res);
+  if (!idPenjual) return;
+  const idVoucher = Number(req.params.id);
+  if (!Number.isSafeInteger(idVoucher) || idVoucher <= 0) {
+    return res.status(400).json({ success: false, message: 'ID voucher tidak valid.' });
+  }
+  const { statusAktif } = req.body || {};
+  if (typeof statusAktif !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'Status voucher tidak valid.' });
+  }
+
+  try {
+    const [hasil] = await db.execute(
+      `UPDATE Voucher
+       SET statusAktif = ?
+       WHERE idVoucher = ? AND idPenjual = ?
+         AND (? = 0 OR (kuota > 0 AND tanggalBerakhir >= NOW()))`,
+      [statusAktif ? 1 : 0, idVoucher, idPenjual, statusAktif ? 1 : 0]
+    );
+
+    if (hasil.affectedRows === 0) {
+      const [rows] = await db.execute(
+        `SELECT statusAktif, kuota, (tanggalBerakhir >= NOW()) AS masihBerlaku
+         FROM Voucher
+         WHERE idVoucher = ? AND idPenjual = ?
+         LIMIT 1`,
+        [idVoucher, idPenjual]
+      );
+      if (rows.length === 0) {
+        return res.status(404).json({ success: false, message: 'Voucher tidak ditemukan.' });
+      }
+      if (
+        statusAktif &&
+        (Number(rows[0].kuota) <= 0 || Number(rows[0].masihBerlaku) !== 1)
+      ) {
+        return res.status(409).json({
+          success: false,
+          message: Number(rows[0].kuota) <= 0
+            ? 'Voucher tidak dapat diaktifkan karena kuotanya habis.'
+            : 'Voucher tidak dapat diaktifkan karena sudah kedaluwarsa.',
+        });
+      }
+      if (Number(rows[0].statusAktif) !== Number(statusAktif)) {
+        return res.status(409).json({ success: false, message: 'Status voucher berubah. Muat ulang daftar voucher.' });
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: `Voucher berhasil ${statusAktif ? 'diaktifkan' : 'dinonaktifkan'}.`,
+    });
+  } catch (error) {
+    console.error('[VoucherController.aturStatusVoucher] Error:', error);
+    return res.status(500).json({ success: false, message: 'Gagal mengubah status voucher.' });
+  }
+};
+
 const hapusVoucher = async (req, res) => {
   const idPenjual = ambilIdPenjual(req, res);
   if (!idPenjual) return;
@@ -402,5 +460,6 @@ module.exports = {
   getDetailVoucherPenjual,
   tambahVoucher,
   perbaruiVoucher,
+  aturStatusVoucher,
   hapusVoucher,
 };

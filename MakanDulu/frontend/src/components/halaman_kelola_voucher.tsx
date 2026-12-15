@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   getDetailVoucherPenjual,
   getVoucherPenjual,
+  aturStatusVoucherPenjual,
   hapusVoucherPenjual,
   perbaruiVoucherPenjual,
   tambahVoucherPenjual,
@@ -31,6 +32,7 @@ const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }
   const [editingVoucher, setEditingVoucher] = useState<VoucherKelola | null>(null);
   const [voucherToDelete, setVoucherToDelete] = useState<VoucherKelola | null>(null);
   const [loadingEditId, setLoadingEditId] = useState<number | null>(null);
+  const [loadingStatusId, setLoadingStatusId] = useState<number | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const muatVoucher = useCallback(async () => {
@@ -143,6 +145,45 @@ const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }
         error instanceof Error ? error.message : 'Voucher terhapus, tetapi daftar gagal dimuat ulang.',
         true
       );
+    }
+  };
+
+  const handleToggleStatusVoucher = async (voucher: VoucherKelola) => {
+    if (loadingStatusId !== null || isDeleting) return;
+    const statusAktif = !voucher.statusAktif;
+    setLoadingStatusId(voucher.idVoucher);
+    try {
+      await aturStatusVoucherPenjual(voucher.idVoucher, statusAktif);
+      setVouchers((sebelumnya) =>
+        sebelumnya.map((item) =>
+          item.idVoucher === voucher.idVoucher
+            ? { ...item, statusAktif, statusVoucher: statusAktif ? 'Aktif' : 'Nonaktif' }
+            : item
+        )
+      );
+      showToast(
+        statusAktif ? 'Voucher Diaktifkan' : 'Voucher Dinonaktifkan',
+        statusAktif
+          ? 'Voucher dapat digunakan pembeli.'
+          : 'Voucher tidak dapat digunakan pembeli.'
+      );
+      try {
+        await muatVoucher();
+      } catch (error) {
+        showToast(
+          'Daftar Belum Diperbarui',
+          error instanceof Error ? error.message : 'Status voucher berubah, tetapi daftar gagal dimuat ulang.',
+          true
+        );
+      }
+    } catch (error) {
+      showToast(
+        'Gagal Mengubah Status Voucher',
+        error instanceof Error ? error.message : 'Terjadi kesalahan saat mengubah status voucher.',
+        true
+      );
+    } finally {
+      setLoadingStatusId(null);
     }
   };
 
@@ -268,8 +309,31 @@ const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }
                 <div className="mt-4 flex items-center justify-end gap-2 border-t border-[#f0f3ff] pt-3">
                   <button
                     type="button"
+                    onClick={() => void handleToggleStatusVoucher(voucher)}
+                    disabled={loadingStatusId !== null || isDeleting}
+                    className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-50 ${
+                      voucher.statusAktif
+                        ? 'border-[#ffb4ab] text-[#ba1a1a] hover:bg-[#ffdad6]'
+                        : 'border-[#79d8ad] text-[#006c49] hover:bg-[#d8f8e9]'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-base">
+                      {loadingStatusId === voucher.idVoucher
+                        ? 'hourglass_top'
+                        : voucher.statusAktif
+                          ? 'pause_circle'
+                          : 'play_circle'}
+                    </span>
+                    {loadingStatusId === voucher.idVoucher
+                      ? 'Memproses...'
+                      : voucher.statusAktif
+                        ? 'Nonaktifkan'
+                        : 'Aktifkan'}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleEditVoucher(voucher.idVoucher)}
-                    disabled={loadingEditId !== null}
+                    disabled={loadingEditId !== null || loadingStatusId !== null || isDeleting}
                     className="inline-flex items-center gap-1 rounded-xl border border-[#dee8ff] px-3 py-2 text-xs font-bold text-[#5a4138] hover:bg-[#f0f3ff] disabled:opacity-50"
                   >
                     <span className="material-symbols-outlined text-base">edit</span>
@@ -278,7 +342,7 @@ const HalamanKelolaVoucher: React.FC<HalamanKelolaVoucherProps> = ({ showToast }
                   <button
                     type="button"
                     onClick={() => setVoucherToDelete(voucher)}
-                    disabled={!voucher.statusAktif || isDeleting}
+                    disabled={!voucher.statusAktif || isDeleting || loadingStatusId !== null}
                     className="inline-flex items-center gap-1 rounded-xl border border-[#ffb4ab] px-3 py-2 text-xs font-bold text-[#ba1a1a] hover:bg-[#ffdad6] disabled:opacity-50"
                   >
                     <span className="material-symbols-outlined text-base">delete</span>

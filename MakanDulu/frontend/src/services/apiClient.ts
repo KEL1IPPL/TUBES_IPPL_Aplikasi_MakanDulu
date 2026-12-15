@@ -595,6 +595,9 @@ export const tambahVoucherPenjual = (payload: VoucherKelolaPayload) =>
 export const perbaruiVoucherPenjual = (idVoucher: number, payload: VoucherKelolaPayload) =>
   menuRequest<VoucherKelolaResponse>(`/api/voucher/${idVoucher}`, 'PUT', payload);
 
+export const aturStatusVoucherPenjual = (idVoucher: number, statusAktif: boolean) =>
+  menuRequest<VoucherKelolaResponse>(`/api/voucher/${idVoucher}/status`, 'PATCH', { statusAktif });
+
 export const hapusVoucherPenjual = (idVoucher: number) =>
   menuRequest<VoucherKelolaResponse>(`/api/voucher/${idVoucher}`, 'DELETE');
 

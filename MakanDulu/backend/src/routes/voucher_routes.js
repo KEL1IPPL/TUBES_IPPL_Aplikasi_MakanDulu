@@ -9,6 +9,7 @@ const {
   getDetailVoucherPenjual,
   tambahVoucher,
   perbaruiVoucher,
+  aturStatusVoucher,
   hapusVoucher,
 } = require('../controller/voucher_controller');
 
@@ -38,6 +39,7 @@ router.get('/', getVoucherPenjual);
 router.get('/:id', getDetailVoucherPenjual);
 router.post('/', tambahVoucher);
 router.put('/:id', perbaruiVoucher);
+router.patch('/:id/status', aturStatusVoucher);
 router.delete('/:id', hapusVoucher);
 
 module.exports = router;
