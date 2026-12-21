@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MenuItem, CartItem, DeliveryAddress, PaymentMethod, EWalletProvider, BankProvider, UserPreferences, StoreProfile, OrderSuccessMeta } from '../types';
+import { ketersediaanMenu, type StatusPerToko } from '../utils/statusToko';
 import HalamanDetailMenu from '../components/halaman_detail_menu';
 import HalamanHasilPencarian from '../components/halaman_hasil_pencarian';
 import apiClient, { SearchKatalogResponse } from '../services/apiClient';
@@ -14,8 +15,8 @@ interface HalamanCheckoutProps {
   onOrderSuccess: (items: CartItem[], total: number, paymentMethod: PaymentMethod, selectedProvider?: string, meta?: OrderSuccessMeta) => void;
   showToast: (title: string, message: string, isError?: boolean) => void;
   onNavigateToCartCheckout?: () => void;
-  onOpenStoreProfile?: (storeName: string) => void;
-  isStoreOpen?: boolean;
+  onOpenStoreProfile?: (idPenjual: number) => void;
+  statusPerToko: StatusPerToko;
   userPreferences?: UserPreferences;
   onOpenPreferenceModal?: () => void;
   storeList?: StoreProfile[];
@@ -33,7 +34,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   showToast,
   onNavigateToCartCheckout,
   onOpenStoreProfile,
-  isStoreOpen = true,
+  statusPerToko,
   userPreferences,
   onOpenPreferenceModal,
   storeList,
@@ -45,7 +46,17 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   const [hasilPencarian, setHasilPencarian] = useState<SearchKatalogResponse | null>(null);
   const [sedangMencari, setSedangMencari] = useState(false);
   const [isModePencarian, setIsModePencarian] = useState(false);
-  const [menuDetailTerpilih, setMenuDetailTerpilih] = useState<MenuItem | null>(null);
+  const [detailMenu, setMenuDetailTerpilih] = useState<MenuItem | null>(null);
+  const perbaruiMenu = (menu: MenuItem) => ({ ...menu, ...ketersediaanMenu(menu, statusPerToko) });
+  const menuDetailTerpilih = detailMenu ? perbaruiMenu(detailMenu) : null;
+  const adaTokoTutup = cart.some((item) => item.statusToko === false);
+  const hasilTerbaru = hasilPencarian && {
+    ...hasilPencarian,
+    data: hasilPencarian.data.map(perbaruiMenu),
+    restoranCocok: hasilPencarian.restoranCocok?.map((toko) => ({
+      ...toko, statusToko: statusPerToko[toko.idPenjual] ?? toko.statusToko,
+    })),
+  };
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRequestIdRef = useRef(0);
 
@@ -114,9 +125,10 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   const totalPembayaran = cart.length > 0 ? Math.max(0, subtotalHargaMenu + biayaOngkir + biayaLayanan) : 0;
 
   // Perubahan kuantitas menu (tersinkron ke ItemKeranjang DB)
-  const ubahJumlahMenu = (id: string, selisih: number) => {
+  const ubahJumlahMenu = async (id: string, selisih: number) => {
     const target = cart.find((x) => x.id === id);
     if (target) {
+      if (selisih > 0 && !target.statusToko) return;
       if (selisih > 0 && target.stok !== undefined && target.qty + selisih > target.stok) {
         showToast(
           'Melebihi Stok Tersedia',
@@ -126,9 +138,12 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
         return;
       }
       const jumlahBaru = Math.max(0, target.qty + selisih);
-      apiClient.updateItemKeranjangByMenu(target.menuId || target.id, jumlahBaru, buyerId).catch((err) => {
-        console.warn('Gagal sync perubahan jumlah keranjang:', err);
-      });
+      try {
+        await apiClient.updateItemKeranjangByMenu(target.menuId, jumlahBaru, buyerId);
+      } catch (error) {
+        showToast('Jumlah Gagal Diubah', error instanceof Error ? error.message : 'Coba lagi.', true);
+        return;
+      }
     }
 
     setCart((sebelumnya) => {
@@ -198,35 +213,33 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   };
 
   // Fungsi internal menambahkan item ke keranjang
-  const eksekusiTambahMenu = (
+  const eksekusiTambahMenu = async (
     menu: MenuItem,
     timpaKeranjang = false,
     qty = 1,
     notes?: string,
     skipDbSync = false
   ) => {
-    // Sinkronkan ke database Keranjang & ItemKeranjang (jika belum disinkronkan oleh HalamanDetailMenu)
     if (!skipDbSync) {
-      const syncDb = async () => {
-        try {
-          if (timpaKeranjang) {
-            await apiClient.kosongkanKeranjang();
-          }
+      if (!perbaruiMenu(menu).isAvailable) {
+        showToast('Tidak Dapat Ditambahkan', 'Toko tutup atau menu tidak tersedia.', true);
+        return;
+      }
+      try {
+        if (timpaKeranjang) {
+          await apiClient.gantiIsiKeranjang([{ menuId: menu.id, qty }]);
+        } else {
           await apiClient.masukanItemKeKeranjang(menu.id, qty, buyerId);
-        } catch (err: any) {
-          if (err?.status === 400 && err?.message) {
-            showToast('Tidak Dapat Ditambahkan', err.message, true);
-          } else {
-            console.warn('Gagal sync menu ke database keranjang:', err);
-          }
         }
-      };
-      syncDb();
+      } catch (error) {
+        showToast('Tidak Dapat Ditambahkan', error instanceof Error ? error.message : 'Coba lagi.', true);
+        return;
+      }
     }
 
     setCart((sebelumnya) => {
       const daftarDasar = timpaKeranjang ? [] : sebelumnya;
-      const sudahAda = daftarDasar.find((x) => x.menuId === menu.id || x.name === menu.name);
+      const sudahAda = daftarDasar.find((x) => x.menuId === menu.id);
       if (sudahAda) {
         return daftarDasar.map((x) =>
           x.id === sudahAda.id ? { ...x, price: menu.price, stok: menu.stok, qty: x.qty + qty, sublabel: notes || x.sublabel } : x
@@ -243,6 +256,9 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
           sublabel: notes || menu.modifier || 'Rasa Autentik Gurih',
           restaurant: menu.restaurant,
           stok: menu.stok,
+          idPenjual: menu.idPenjual,
+          statusAktif: menu.statusAktif,
+          statusToko: menu.statusToko,
           isAvailable: menu.isAvailable,
         }
       ];
@@ -260,7 +276,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
     notes?: string,
     alreadySyncedToDb = false
   ) => {
-    if (!isStoreOpen) {
+    if (!menu.statusToko) {
       showToast('Toko Sedang Tutup', `${menu.restaurant} sedang tutup dan tidak menerima pesanan saat ini.`, true);
       return;
     }
@@ -273,7 +289,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
     // Cek apakah keranjang sudah berisi menu dari resto lain
     if (cart.length > 0) {
       const tokoSaatIni = cart[0].restaurant;
-      if (tokoSaatIni && tokoSaatIni.trim().toLowerCase() !== menu.restaurant.trim().toLowerCase()) {
+      if (cart[0].idPenjual !== menu.idPenjual) {
         setModalGantiToko({
           tokoLama: tokoSaatIni,
           tokoBaru: menu.restaurant,
@@ -283,7 +299,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
       }
     }
 
-    const existing = cart.find((x) => x.menuId === menu.id || x.name === menu.name);
+    const existing = cart.find((x) => x.menuId === menu.id);
     if (!alreadySyncedToDb && menu.stok !== undefined && (existing?.qty || 0) + qty > menu.stok) {
       showToast(
         'Melebihi Stok Tersedia',
@@ -299,7 +315,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   const konfirmasiGantiToko = () => {
     if (modalGantiToko) {
       eksekusiTambahMenu(modalGantiToko.menuBaru, true);
-      showToast('Resto Diganti', `Keranjang diperbarui dengan menu dari ${modalGantiToko.tokoBaru}.`);
       setModalGantiToko(null);
     }
   };
@@ -310,6 +325,10 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
       return;
     }
 
+    if (adaTokoTutup) {
+      showToast('Toko Sedang Tutup', 'Pesanan baru bisa dibuat setelah toko buka.', true);
+      return;
+    }
     const itemHabis = cart.find((item) => item.isAvailable === false);
     if (itemHabis) {
       showToast('Menu Stok Habis', `Menu "${itemHabis.name}" stoknya habis. Hapus menu dari keranjang.`, true);
@@ -331,11 +350,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
     if (!alamatTervalidasi) {
       showToast('Alamat Belum Diisi', 'Silakan tentukan alamat pengantaran yang valid.', true);
       onOpenAddressModal();
-      return;
-    }
-
-    if (!isStoreOpen) {
-      showToast('Toko Sedang Tutup', 'Resto sedang tutup dan tidak menerima pesanan.', true);
       return;
     }
 
@@ -476,7 +490,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
   });
 
   const daftarRekomendasi = (recommendedMenus && recommendedMenus.length > 0)
-    ? recommendedMenus
+    ? recommendedMenus.map(perbaruiMenu)
     : (menuSesuaiPreferensi.length > 0
         ? menuSesuaiPreferensi
         : menuList.filter((x) => x.rating >= 4.8).slice(0, 4));
@@ -543,12 +557,12 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
             searchQuery={kataKunciPencarian}
             onResetSearch={resetPencarian}
             isSearching={sedangMencari}
-            searchResult={hasilPencarian}
+            searchResult={hasilTerbaru}
             onSelectMenu={(menu) => pilihMenuUntukDetail(menu)}
             onAddToCart={(menu) => tambahMenuKeKeranjang(menu)}
-            onOpenStoreProfile={(storeName) => {
+            onOpenStoreProfile={(idPenjual) => {
               resetPencarian();
-              onOpenStoreProfile && onOpenStoreProfile(storeName);
+              onOpenStoreProfile && onOpenStoreProfile(idPenjual);
             }}
           />
         </section>
@@ -624,7 +638,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                       {!item.isAvailable ? (
                         <div className="absolute inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center">
                           <span className="px-3 py-1 rounded-xl bg-[#ba1a1a] text-white text-[10px] font-black uppercase tracking-wider shadow-sm">
-                            Stok Habis
+                            {item.statusToko ? 'Stok Habis' : 'Toko Tutup'}
                           </span>
                         </div>
                       ) : (
@@ -644,7 +658,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                     <div className="flex items-center justify-between gap-1 mb-1">
                       <button
                         type="button"
-                        onClick={() => onOpenStoreProfile && onOpenStoreProfile(item.restaurant)}
+                        onClick={() => item.idPenjual && onOpenStoreProfile?.(item.idPenjual)}
                         className="text-[11px] font-bold text-[#a33900] hover:underline flex items-center gap-1 truncate text-left"
                         title={`Lihat profil toko ${item.restaurant}`}
                       >
@@ -685,15 +699,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                           aria-disabled="true"
                           className="px-3 py-1.5 rounded-xl bg-[#e0e0e0] text-[#757575] text-[11px] font-bold cursor-not-allowed opacity-80"
                         >
-                          Tambah ke Keranjang
-                        </button>
-                      ) : !isStoreOpen ? (
-                        <button
-                          type="button"
-                          disabled
-                          className="text-[10px] font-bold text-[#ba1a1a] bg-[#ffdad6] px-2 py-1 rounded-lg cursor-not-allowed opacity-80"
-                        >
-                          Toko Tutup
+                          {item.statusToko ? 'Stok Habis' : 'Toko Tutup'}
                         </button>
                       ) : (
                         <button
@@ -798,7 +804,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                 </div>
               ) : (
                 cart.map((item) => (
-                  <div key={item.id} className="py-2.5 flex items-center justify-between gap-2">
+                  <div key={item.id} className={`py-2.5 flex items-center justify-between gap-2 ${item.statusToko ? "" : "grayscale opacity-70"}`}>
                     <div className="flex flex-col flex-1 text-left min-w-0">
                       <span className="text-xs font-bold text-[#111c2d] truncate">{item.name}</span>
                       <span className="text-[10px] text-[#cc4900] font-semibold truncate">{item.restaurant}</span>
@@ -818,6 +824,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                       <span className="text-xs font-bold px-1">{item.qty}</span>
                       <button
                         type="button"
+                        disabled={!item.statusToko}
                         onClick={() => ubahJumlahMenu(item.id, 1)}
                         className="w-5 h-5 rounded-md bg-white text-[#111c2d] flex items-center justify-center text-xs font-bold hover:bg-[#dee8ff] cursor-pointer"
                       >
@@ -879,10 +886,10 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                   <button
                     type="button"
                     onClick={kirimPesananSelesai}
-                    disabled={sedangProsesPesanan}
-                    className="py-2.5 px-3 rounded-xl bg-[#006c49] text-white text-xs font-bold hover:bg-[#005236] transition-colors flex items-center justify-center gap-1 shadow-xs cursor-pointer"
+                    disabled={sedangProsesPesanan || adaTokoTutup}
+                    className="disabled:grayscale disabled:opacity-60 disabled:cursor-not-allowed py-2.5 px-3 rounded-xl bg-[#006c49] text-white text-xs font-bold hover:bg-[#005236] transition-colors flex items-center justify-center gap-1 shadow-xs cursor-pointer"
                   >
-                    <span>Bayar Sekarang</span>
+                    <span>{adaTokoTutup ? 'Toko Tutup' : 'Bayar Sekarang'}</span>
                   </button>
                 </div>
               </div>
@@ -987,22 +994,6 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
       {/* ========================================================================= */}
       <main className="w-full px-4 sm:px-6 lg:px-12 py-6">
         <div className="max-w-7xl mx-auto flex flex-col gap-6">
-          {/* Toko Tutup Banner Jika Ada */}
-          {!isStoreOpen && (
-            <div className="p-4 rounded-2xl bg-[#ffdad6] border border-[#ffb4ab] flex items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-2xl text-[#ba1a1a]">store</span>
-                <div>
-                  <h4 className="text-xs sm:text-sm font-bold text-[#ba1a1a]">Resto Bebek Juara Sedang Tutup</h4>
-                  <p className="text-[11px] text-[#5a4138]">Menu tetap dapat dilihat, namun pemesanan sementara dinonaktifkan.</p>
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-lg bg-white text-[#ba1a1a] text-[10px] font-extrabold uppercase border border-[#ffb4ab]">
-                Tutup
-              </span>
-            </div>
-          )}
-
           {/* Header Semua Menu Acak */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#dee8ff]">
             <div className="flex items-center gap-2">
@@ -1047,7 +1038,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                     {!item.isAvailable ? (
                       <div className="absolute inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center">
                         <span className="px-3 py-1 rounded-xl bg-[#ba1a1a] text-white text-xs font-black shadow-sm uppercase tracking-wider">
-                          Stok Habis
+                          {item.statusToko ? 'Stok Habis' : 'Toko Tutup'}
                         </span>
                       </div>
                     ) : item.stok !== undefined && (
@@ -1064,7 +1055,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                   <div className="flex items-center justify-between gap-1 mb-1.5">
                     <button
                       type="button"
-                      onClick={() => onOpenStoreProfile && onOpenStoreProfile(item.restaurant)}
+                      onClick={() => item.idPenjual && onOpenStoreProfile?.(item.idPenjual)}
                       className="text-xs font-bold text-[#a33900] hover:text-[#cc4900] hover:underline flex items-center gap-1 truncate text-left"
                       title={`Klik untuk melihat detail profil toko ${item.restaurant}`}
                     >
@@ -1111,15 +1102,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                         aria-disabled="true"
                         className="px-3 py-2 rounded-xl bg-[#e0e0e0] text-[#757575] text-xs font-bold cursor-not-allowed opacity-80"
                       >
-                        Tambah ke Keranjang
-                      </button>
-                    ) : !isStoreOpen ? (
-                      <button
-                        type="button"
-                        disabled
-                        className="px-3 py-1.5 rounded-xl bg-[#ffdad6] text-[#ba1a1a] text-xs font-bold cursor-not-allowed opacity-80"
-                      >
-                        Toko Tutup
+                        {item.statusToko ? 'Stok Habis' : 'Toko Tutup'}
                       </button>
                     ) : (
                       <button
@@ -1156,7 +1139,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
               {daftarTokoAktif.map((store) => (
                 <div
                   key={store.id}
-                  onClick={() => onOpenStoreProfile && onOpenStoreProfile(store.name)}
+                  onClick={() => onOpenStoreProfile && onOpenStoreProfile(store.idPenjual)}
                   className="rounded-2xl bg-white p-3.5 border border-[#dee8ff] hover:border-[#cc4900] shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between group"
                 >
                   <div className="flex items-center gap-3">
@@ -1171,7 +1154,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                     />
                     <div className="flex flex-col min-w-0">
                       <span className="text-xs font-bold text-[#111c2d] truncate group-hover:text-[#cc4900] transition-colors">
-                        {store.name}
+                        {store.name}{!store.statusToko && ' • Toko Tutup'}
                       </span>
                       <span className="text-[10px] text-[#5a4138] truncate">{store.cuisineType}</span>
                       <div className="flex items-center gap-1 text-[10px] text-[#825100] font-bold mt-0.5">
@@ -1203,15 +1186,15 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
       tambahMenuKeKeranjang(menu, qty, notes, alreadySyncedToDb);
       setMenuDetailTerpilih(null);
     }}
-    isStoreOpen={isStoreOpen}
+    isStoreOpen={menuDetailTerpilih?.statusToko}
     showToast={showToast}
     buyerId={buyerId}
     cartQtyForMenu={
       menuDetailTerpilih
-        ? cart.find((c) => c.menuId === menuDetailTerpilih.id || c.name === menuDetailTerpilih.name)?.qty || 0
+        ? cart.find((c) => c.menuId === menuDetailTerpilih.id)?.qty || 0
         : 0
     }
-    activeCartRestaurant={cart.length > 0 ? cart[0].restaurant : undefined}
+    idPenjualKeranjang={cart[0]?.idPenjual}
   />
 </div>
   );

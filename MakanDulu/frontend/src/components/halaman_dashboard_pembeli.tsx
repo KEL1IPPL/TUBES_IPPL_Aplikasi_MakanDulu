@@ -140,7 +140,7 @@ const HalamanDashboardPembeli: React.FC<HalamanDashboardPembeliProps> = ({
                 {!menu.isAvailable ? (
                   <div className="absolute inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center">
                     <span className="px-3 py-1 rounded-xl bg-[#ba1a1a] text-white text-[10px] font-black uppercase tracking-wider shadow-sm">
-                      Stok Habis
+                      {menu.statusToko === false ? 'Toko Tutup' : 'Stok Habis'}
                     </span>
                   </div>
                 ) : (
@@ -160,7 +160,7 @@ const HalamanDashboardPembeli: React.FC<HalamanDashboardPembeliProps> = ({
                 </span>
                 {!menu.isAvailable ? (
                   <span className="text-[10px] text-[#757575] font-bold bg-[#e0e0e0] px-2.5 py-1 rounded-full cursor-not-allowed">
-                    Stok Habis
+                    {menu.statusToko === false ? 'Toko Tutup' : 'Stok Habis'}
                   </span>
                 ) : (
                   <span className="text-[10px] text-[#006c49] font-bold bg-[#6ffbbe]/30 px-2 py-0.5 rounded-full">

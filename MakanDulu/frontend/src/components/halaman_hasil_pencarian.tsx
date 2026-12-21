@@ -9,7 +9,7 @@ interface HalamanHasilPencarianProps {
   searchResult: SearchKatalogResponse | null;
   onSelectMenu: (menu: MenuItem) => void;
   onAddToCart?: (menu: MenuItem) => void;
-  onOpenStoreProfile?: (storeName: string) => void;
+  onOpenStoreProfile?: (idPenjual: number) => void;
 }
 
 export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
@@ -88,7 +88,7 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                   {!menu.isAvailable ? (
                     <div className="absolute inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center">
                       <span className="px-3 py-1 rounded-xl bg-[#ba1a1a] text-white text-xs font-black uppercase tracking-wider shadow-sm">
-                        Stok Habis
+                        {menu.statusToko ? 'Stok Habis' : 'Toko Tutup'}
                       </span>
                     </div>
                   ) : (
@@ -140,7 +140,7 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                         aria-disabled="true"
                         className="px-3 py-1.5 rounded-xl bg-[#e0e0e0] text-[#757575] text-xs font-bold cursor-not-allowed opacity-80"
                       >
-                        Tambah ke Keranjang
+                        {menu.statusToko ? 'Stok Habis' : 'Toko Tutup'}
                       </button>
                     ) : onAddToCart ? (
                       <button
@@ -181,7 +181,7 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                 <button
                   key={store.id}
                   type="button"
-                  onClick={() => onOpenStoreProfile && onOpenStoreProfile(store.name)}
+                  onClick={() => onOpenStoreProfile && onOpenStoreProfile(store.idPenjual)}
                   className="p-3 rounded-2xl bg-[#f9f9ff] hover:bg-[#ffdbce]/25 border border-[#dee8ff] hover:border-[#cc4900] transition-all flex items-center gap-3 text-left"
                 >
                   <img
@@ -190,7 +190,7 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                     className="w-11 h-11 rounded-xl object-cover border border-[#dee8ff]"
                   />
                   <div className="min-w-0 flex-1">
-                    <span className="text-xs font-extrabold text-[#111c2d] block truncate">{store.name}</span>
+                    <span className="text-xs font-extrabold text-[#111c2d] block truncate">{store.name}{!store.statusToko && ' • Toko Tutup'}</span>
                     <span className="text-[11px] text-[#5a4138] block truncate">{store.address || store.cuisineType}</span>
                   </div>
                   <span className="text-xs font-bold text-[#a33900]">Lihat →</span>

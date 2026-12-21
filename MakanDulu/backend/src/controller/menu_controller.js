@@ -361,9 +361,10 @@ const hapusMenu = async (req, res) => {
 const cekStatusMenu = async (_req, res) => {
   try {
     const [rows] = await db.execute(
-      `SELECT idMenu, idPenjual, namaMenu, stok, statusAktif
-       FROM Menu
-       ORDER BY idMenu DESC`
+      `SELECT m.idMenu, m.idPenjual, m.namaMenu, m.stok, m.statusAktif, p.statusToko
+       FROM Menu m
+       JOIN Penjual p ON p.idPenjual = m.idPenjual
+       ORDER BY m.idMenu DESC`
     );
 
     const data = rows.map((m) => {
@@ -376,7 +377,8 @@ const cekStatusMenu = async (_req, res) => {
         namaMenu: m.namaMenu,
         stok: stokVal,
         statusAktif: Boolean(m.statusAktif),
-        isAvailable: aktif,
+        statusToko: Boolean(m.statusToko),
+        isAvailable: Boolean(m.statusToko) && aktif,
       };
     });
 

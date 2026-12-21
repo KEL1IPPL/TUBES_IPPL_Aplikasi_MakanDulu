@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UserProfile } from '../types';
-import { registerPembeli } from '../services/apiClient';
+import { registerPembeli, mulaiSesi } from '../services/apiClient';
 
 interface HalamanRegistrasiPembeliProps {
   onSuccess: (profile: UserProfile) => void;
@@ -64,9 +64,7 @@ const HalamanRegistrasiPembeli: React.FC<HalamanRegistrasiPembeliProps> = ({
         phone: phone.trim(),
         address: address.trim(),
       });
-      if (!data.token || !data.user) throw new Error(data.message || 'Respons registrasi tidak lengkap.');
-      localStorage.setItem('makandulu_token', data.token);
-      const newProfile: UserProfile = { ...data.user, role: 'Pembeli' };
+      const newProfile = mulaiSesi(data, 'Pembeli');
       showToast('Registrasi Berhasil!', `Selamat datang, ${name}.`);
       onSuccess(newProfile);
     } catch (error) {

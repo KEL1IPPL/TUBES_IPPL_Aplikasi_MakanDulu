@@ -148,21 +148,14 @@ const AlurAutentikasiPeran: React.FC<AlurAutentikasiPeranProps> = ({
         )}
 
         {/* Boundary: halaman_preferensi_makanan setelah registrasi pembeli */}
-        {mode === 'preferensi' && (
+        {mode === 'preferensi' && tempProfile && (
           <HalamanPreferensiMakanan
             isPostRegistration
-            currentPreferences={tempProfile?.preferences}
+            currentPreferences={tempProfile.preferences}
             onComplete={(updatedPreferences) => {
               const finalProfile: UserProfile = {
-                ...(tempProfile || {
-                  id: 1,
-                  name: 'Pembeli',
-                  email: '',
-                  phone: '',
-                  address: '',
-                  role: 'Pembeli',
-                }),
-                preferences: updatedPreferences ?? tempProfile?.preferences,
+                ...tempProfile,
+                preferences: updatedPreferences ?? tempProfile.preferences,
               };
               onSuccess(finalProfile);
             }}

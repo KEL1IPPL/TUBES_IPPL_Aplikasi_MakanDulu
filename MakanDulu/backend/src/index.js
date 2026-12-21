@@ -41,6 +41,7 @@ const keranjangRoutes = require('./routes/keranjang_routes');
 const ulasanRoutes = require('./routes/ulasan_routes');
 const laporanPenjualanRoutes = require('./routes/laporan_penjualan_routes');
 const voucherRoutes = require('./routes/voucher_routes');
+const statusTokoRoutes = require('./routes/status_toko_routes');
 
 // IMPORT SERVICES DAN CONTROLLER
 
@@ -164,6 +165,7 @@ app.use(
 );
 
 app.use('/api/voucher', voucherRoutes);
+app.use('/api/status-toko', statusTokoRoutes);
 
 // OCR DOKUMEN LEGALITAS
 

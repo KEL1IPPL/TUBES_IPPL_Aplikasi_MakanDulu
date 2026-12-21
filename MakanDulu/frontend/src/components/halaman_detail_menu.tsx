@@ -11,7 +11,7 @@ interface HalamanDetailMenuProps {
   showToast?: (title: string, message: string, isError?: boolean) => void;
   buyerId?: number | string;
   cartQtyForMenu?: number;
-  activeCartRestaurant?: string;
+  idPenjualKeranjang?: number;
 }
 
 const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
@@ -23,7 +23,7 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
   showToast,
   buyerId,
   cartQtyForMenu = 0,
-  activeCartRestaurant,
+  idPenjualKeranjang,
 }) => {
   const [qty, setQty] = useState(1);
   const [cookingNotes, setCookingNotes] = useState('');
@@ -64,9 +64,7 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
     }
 
     // Jika keranjang saat ini berisi menu dari toko berbeda, biarkan konfirmasi ganti toko ditangani terlebih dahulu
-    const bedaResto =
-      Boolean(activeCartRestaurant) &&
-      activeCartRestaurant!.trim().toLowerCase() !== menu.restaurant.trim().toLowerCase();
+    const bedaResto = idPenjualKeranjang !== undefined && idPenjualKeranjang !== menu.idPenjual;
 
     if (bedaResto) {
       onAddToCart(menu, qty, cookingNotes.trim() || undefined, false);
@@ -88,20 +86,7 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
       onClose();
     } catch (err: any) {
       const errMsg = err?.message || 'Gagal menambahkan menu ke keranjang.';
-      if (err?.status === 400) {
-        if (showToast) {
-          showToast('Tidak Dapat Ditambahkan', errMsg, true);
-        }
-        return;
-      }
-      // Fallback jika backend belum terhubung untuk data mock lokal
-      onAddToCart(menu, qty, cookingNotes.trim() || undefined, true);
-      if (showToast) {
-        showToast('Berhasil Ditambahkan', 'Menu telah ditambahkan ke keranjang');
-      }
-      setQty(1);
-      setCookingNotes('');
-      onClose();
+      showToast?.('Tidak Dapat Ditambahkan', errMsg, true);
     } finally {
       setSubmitting(false);
     }
@@ -109,7 +94,7 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#111c2d]/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-in fade-in">
-      <div className="relative bg-white w-full max-w-xl rounded-3xl overflow-hidden shadow-2xl border border-[#dee8ff] animate-in zoom-in-95">
+      <div className={`relative bg-white w-full max-w-xl rounded-3xl overflow-hidden shadow-2xl border border-[#dee8ff] animate-in zoom-in-95 ${isStoreOpen ? "" : "grayscale"}`}>
         {/* Close Button */}
         <button
           type="button"
@@ -158,7 +143,7 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
                     ? 'bg-[#6ffbbe]/30 text-[#004d33]'
                     : 'bg-[#ffdad6] text-[#ba1a1a]'
                 }`}>
-                  {menu.isAvailable && (menu.stok ?? 10) > 0 ? `Sisa: ${menu.stok ?? 10} porsi` : 'Stok Habis'}
+                  {menu.isAvailable && (menu.stok ?? 10) > 0 ? `Sisa: ${menu.stok ?? 10} porsi` : isStoreOpen ? 'Stok Habis' : 'Toko Tutup'}
                 </span>
               </div>
             </div>
@@ -208,10 +193,10 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
               type="text"
               disabled={!menu.isAvailable || !isStoreOpen}
               placeholder={
-                !menu.isAvailable
-                  ? 'Menu sedang tidak tersedia (stok habis)'
-                  : !isStoreOpen
+                !isStoreOpen
                   ? 'Toko sedang tutup'
+                  : !menu.isAvailable
+                  ? 'Menu sedang tidak tersedia (stok habis)'
                   : 'misal: Sambal dipisah, jangan terlalu pedas, kuah banyak...'
               }
               value={cookingNotes}
@@ -263,10 +248,10 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
                 {menu.isAvailable && isStoreOpen && !stokHabisUntukDitambah ? 'shopping_bag' : 'block'}
               </span>
               <span>
-                {!menu.isAvailable
-                  ? 'Tambah ke Keranjang (Stok Habis)'
-                  : !isStoreOpen
+                {!isStoreOpen
                   ? 'Toko Sedang Tutup'
+                  : !menu.isAvailable
+                  ? 'Tambah ke Keranjang (Stok Habis)'
                   : stokHabisUntukDitambah
                   ? 'Batas Stok Tercapai'
                   : submitting

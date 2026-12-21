@@ -9,7 +9,7 @@ const normalisasiIdMenu = (nilai) => {
   return Number.isSafeInteger(angka) && angka > 0 ? angka : null;
 };
 
-const ambilItemCheckout = async (executor, items) => {
+const ambilItemCheckout = async (executor, items, { kunciMenu = false } = {}) => {
   if (!Array.isArray(items) || items.length === 0) {
     return {
       error: {
@@ -52,7 +52,7 @@ const ambilItemCheckout = async (executor, items) => {
     `SELECT idMenu, idPenjual, namaMenu, harga, stok, statusAktif
      FROM Menu
      WHERE idMenu IN (${placeholders})
-     ORDER BY idMenu`,
+     ORDER BY idMenu ${kunciMenu ? 'FOR UPDATE' : ''}`,
     idMenuList
   );
   const menuMap = new Map(menuRows.map((menu) => [Number(menu.idMenu), menu]));
@@ -119,7 +119,9 @@ const ambilItemCheckout = async (executor, items) => {
     value: {
       idPenjual: [...pemilikMenu][0],
       subtotal,
-      items: [...jumlahPerMenu].map(([idMenu, qty]) => ({ idMenu, qty })),
+      items: [...jumlahPerMenu].map(([idMenu, qty]) => ({
+        idMenu, qty, hargaSatuan: Math.round(Number(menuMap.get(idMenu).harga)),
+      })),
     },
   };
 };

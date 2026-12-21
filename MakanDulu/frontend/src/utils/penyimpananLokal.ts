@@ -5,12 +5,13 @@
 
 export const KUNCI_STORAGE = {
   ALAMAT: 'makandulu_alamat',
-  STATUS_TOKO: 'makandulu_status_toko_buka',
-  TAHAP_APLIKASI: 'makandulu_tahap_aplikasi',
-  PERAN: 'makandulu_peran_pengguna'
 } as const;
 
 const KUNCI_DATA_DATABASE_LAMA = [
+  'makandulu_tahap_aplikasi',
+  'makandulu_peran_pengguna',
+  'makandulu_token',
+  'makandulu_status_toko_buka',
   'makandulu_daftar_menu',
   'makandulu_keranjang',
   'makandulu_pesanan_aktif',

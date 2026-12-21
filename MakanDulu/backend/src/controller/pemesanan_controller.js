@@ -1,6 +1,7 @@
 'use strict';
 
 const db = require('../config/db');
+const { tolakTokoTutup } = require('../services/layanan_status_toko');
 const {
   buatTransaksiSnap,
   normalisasiMetodePembayaran,
@@ -100,14 +101,22 @@ const buatPesanan = async (req, res) => {
     const placeholders = menuIds.map(() => '?').join(',');
     await connection.beginTransaction();
     transactionStarted = true;
+    // Kunci menu dan toko selama checkout agar status tidak berubah di tengah transaksi.
     const [menuRows] = await connection.execute(
-      `SELECT idMenu, idPenjual, namaMenu, harga, stok, statusAktif
-       FROM Menu
-       WHERE idMenu IN (${placeholders})
-       ORDER BY idMenu
+      `SELECT m.idMenu, m.idPenjual, m.namaMenu, m.harga, m.stok, m.statusAktif, p.statusToko
+       FROM Menu m
+       JOIN Penjual p ON p.idPenjual = m.idPenjual
+       WHERE m.idMenu IN (${placeholders})
+       ORDER BY m.idMenu
        FOR UPDATE`,
       menuIds
     );
+
+    if (menuRows.some((menu) => !menu.statusToko)) {
+      await connection.rollback();
+      transactionStarted = false;
+      return tolakTokoTutup(res);
+    }
 
     const menuMap = new Map();
     menuRows.forEach((m) => menuMap.set(m.idMenu, m));

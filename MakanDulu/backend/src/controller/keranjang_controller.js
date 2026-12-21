@@ -1,6 +1,9 @@
 'use strict';
 
 const db = require('../config/db');
+const { simpanItemKeranjang } = require('../services/layanan_keranjang');
+const { ambilMenuDanStatusToko, tolakTokoTutup } = require('../services/layanan_status_toko');
+const { ambilItemCheckout } = require('../services/layanan_voucher');
 
 /**
  * Controller Keranjang
@@ -43,7 +46,7 @@ const getKeranjang = async (req, res) => {
     const [itemRows] = await db.execute(
       `SELECT ik.idItemKeranjang, ik.idKeranjang, ik.idMenu, ik.jumlah, ik.hargaSatuan, ik.subtotal,
               m.namaMenu, m.harga AS hargaTerkini, m.kategori, COALESCE(m.fotoUrl, m.foto) AS fotoUrl, m.stok, m.statusAktif,
-              p.namaToko, p.alamatToko
+              p.idPenjual, p.statusToko, p.namaToko, p.alamatToko
        FROM ItemKeranjang ik
        JOIN Menu m ON ik.idMenu = m.idMenu
        JOIN Penjual p ON m.idPenjual = p.idPenjual
@@ -80,7 +83,10 @@ const getKeranjang = async (req, res) => {
         imageUrl: it.fotoUrl,
         restaurant: it.namaToko,
         stok: stokVal,
-        isAvailable: Boolean(it.statusAktif) && stokVal > 0,
+        idPenjual: it.idPenjual,
+        statusToko: Boolean(it.statusToko),
+        statusAktif: Boolean(it.statusAktif),
+        isAvailable: Boolean(it.statusToko) && Boolean(it.statusAktif) && stokVal > 0,
       });
     }
 
@@ -120,16 +126,12 @@ const tambahItemKeranjang = async (req, res) => {
 
   try {
     // Ambil data menu dan pastikan stok aktif
-    const [menuRows] = await db.execute(
-      'SELECT idMenu, namaMenu, harga, stok, statusAktif FROM Menu WHERE idMenu = ?',
-      [idMenu]
-    );
-
-    if (menuRows.length === 0) {
+    const menu = await ambilMenuDanStatusToko(idMenu);
+    if (!menu) {
       return res.status(404).json({ success: false, message: 'Menu tidak ditemukan.' });
     }
 
-    const menu = menuRows[0];
+    if (!menu.statusToko) return tolakTokoTutup(res);
     const stokTersedia = Number(menu.stok !== undefined && menu.stok !== null ? menu.stok : 10);
     if (menu.statusAktif === 0 || menu.statusAktif === false || stokTersedia <= 0) {
       return res.status(400).json({
@@ -161,7 +163,6 @@ const tambahItemKeranjang = async (req, res) => {
       [idKeranjang, idMenu]
     );
 
-    const hargaSatuan = Math.round(Number(menu.harga));
     const jumlahBaru = existing.length > 0 ? existing[0].jumlah + qtyTambah : qtyTambah;
     if (jumlahBaru > stokTersedia) {
       return res.status(400).json({
@@ -170,20 +171,8 @@ const tambahItemKeranjang = async (req, res) => {
       });
     }
 
-    if (existing.length > 0) {
-      const subtotalBaru = hargaSatuan * jumlahBaru;
-      await db.execute(
-        'UPDATE ItemKeranjang SET jumlah = ?, hargaSatuan = ?, subtotal = ? WHERE idItemKeranjang = ?',
-        [jumlahBaru, hargaSatuan, subtotalBaru, existing[0].idItemKeranjang]
-      );
-    } else {
-      const subtotal = hargaSatuan * qtyTambah;
-      await db.execute(
-        `INSERT INTO ItemKeranjang (idKeranjang, idMenu, jumlah, hargaSatuan, subtotal) 
-         VALUES (?, ?, ?, ?, ?)`,
-        [idKeranjang, idMenu, qtyTambah, hargaSatuan, subtotal]
-      );
-    }
+    const idItem = await simpanItemKeranjang(idKeranjang, menu, jumlahBaru, existing[0]);
+    if (!idItem) return tolakTokoTutup(res);
 
     const totalHarga = await hitungUlangTotalKeranjang(idKeranjang);
 
@@ -237,48 +226,35 @@ const updateJumlahItemKeranjang = async (req, res) => {
       });
     }
 
-    const [menuRows] = await db.execute(
-      'SELECT idMenu, namaMenu, harga, stok, statusAktif FROM Menu WHERE idMenu = ?',
-      [idMenu]
-    );
-    if (menuRows.length === 0) {
+    const menu = await ambilMenuDanStatusToko(idMenu);
+    if (!menu) {
       return res.status(404).json({ success: false, message: 'Menu tidak ditemukan.' });
     }
 
-    const menuDb = menuRows[0];
-    const stokTersedia = Number(menuDb.stok !== undefined && menuDb.stok !== null ? menuDb.stok : 10);
-    if (menuDb.statusAktif === 0 || menuDb.statusAktif === false || stokTersedia <= 0) {
+    const [existing] = await db.execute(
+      'SELECT idItemKeranjang, jumlah FROM ItemKeranjang WHERE idKeranjang = ? AND idMenu = ?',
+      [idKeranjang, idMenu]
+    );
+    // Pembeli tetap boleh mengurangi atau menghapus item saat toko tutup.
+    const jumlahLama = Number(existing[0]?.jumlah ?? 0);
+    if (!menu.statusToko && jumlahBaru > jumlahLama) return tolakTokoTutup(res);
+
+    const stokTersedia = Number(menu.stok !== undefined && menu.stok !== null ? menu.stok : 10);
+    if (menu.statusAktif === 0 || menu.statusAktif === false || stokTersedia <= 0) {
       return res.status(400).json({
         success: false,
-        message: `Menu "${menuDb.namaMenu}" sedang tidak tersedia (stok habis).`,
+        message: `Menu "${menu.namaMenu}" sedang tidak tersedia (stok habis).`,
       });
     }
     if (jumlahBaru > stokTersedia) {
       return res.status(400).json({
         success: false,
-        message: `Stok "${menuDb.namaMenu}" hanya tersisa ${stokTersedia} porsi.`,
+        message: `Stok "${menu.namaMenu}" hanya tersisa ${stokTersedia} porsi.`,
       });
     }
 
-    const hargaSatuan = Math.round(Number(menuDb.harga));
-    const subtotalBaru = hargaSatuan * jumlahBaru;
-
-    const [existing] = await db.execute(
-      'SELECT idItemKeranjang FROM ItemKeranjang WHERE idKeranjang = ? AND idMenu = ?',
-      [idKeranjang, idMenu]
-    );
-
-    if (existing.length > 0) {
-      await db.execute(
-        'UPDATE ItemKeranjang SET jumlah = ?, hargaSatuan = ?, subtotal = ? WHERE idItemKeranjang = ?',
-        [jumlahBaru, hargaSatuan, subtotalBaru, existing[0].idItemKeranjang]
-      );
-    } else {
-      await db.execute(
-        'INSERT INTO ItemKeranjang (idKeranjang, idMenu, jumlah, hargaSatuan, subtotal) VALUES (?, ?, ?, ?, ?)',
-        [idKeranjang, idMenu, jumlahBaru, hargaSatuan, subtotalBaru]
-      );
-    }
+    const idItem = await simpanItemKeranjang(idKeranjang, menu, jumlahBaru, existing[0]);
+    if (!idItem) return tolakTokoTutup(res);
 
     const totalHarga = await hitungUlangTotalKeranjang(idKeranjang);
     return res.status(200).json({
@@ -355,7 +331,59 @@ const kosongkanKeranjang = async (req, res) => {
   }
 };
 
+// Ganti toko dan pesan ulang harus berhasil seluruhnya atau keranjang lama tetap utuh.
+async function gantiIsiKeranjang(req, res) {
+  if (req.user?.role !== 'Pembeli') {
+    return res.status(403).json({ success: false, message: 'Hanya pembeli yang dapat mengganti isi keranjang.' });
+  }
+  const idPembeli = req.user.id;
+  const koneksi = await db.getConnection();
+  try {
+    await koneksi.beginTransaction();
+    const hasil = await ambilItemCheckout(koneksi, req.body?.items, { kunciMenu: true });
+    if (hasil.error) {
+      await koneksi.rollback();
+      return res.status(hasil.error.status).json({ success: false, message: hasil.error.message });
+    }
+
+    const { idPenjual, items, subtotal } = hasil.value;
+    const [toko] = await koneksi.execute(
+      'SELECT statusToko FROM Penjual WHERE idPenjual = ? FOR UPDATE', [idPenjual]
+    );
+    if (!toko[0]?.statusToko) {
+      await koneksi.rollback();
+      return tolakTokoTutup(res);
+    }
+
+    await koneksi.execute(
+      'INSERT INTO Keranjang (idPembeli, totalHarga) VALUES (?, ?) ON DUPLICATE KEY UPDATE totalHarga = ?',
+      [idPembeli, subtotal, subtotal]
+    );
+    const [keranjang] = await koneksi.execute(
+      'SELECT idKeranjang FROM Keranjang WHERE idPembeli = ?', [idPembeli]
+    );
+    const idKeranjang = keranjang[0].idKeranjang;
+    await koneksi.execute('DELETE FROM ItemKeranjang WHERE idKeranjang = ?', [idKeranjang]);
+    for (const item of items) {
+      await koneksi.execute(
+        `INSERT INTO ItemKeranjang (idKeranjang, idMenu, jumlah, hargaSatuan, subtotal)
+         VALUES (?, ?, ?, ?, ?)`,
+        [idKeranjang, item.idMenu, item.qty, item.hargaSatuan, item.qty * item.hargaSatuan]
+      );
+    }
+    await koneksi.commit();
+    return res.json({ success: true, message: 'Isi keranjang diperbarui.' });
+  } catch (error) {
+    await koneksi.rollback();
+    console.error('[gantiIsiKeranjang]', error.message);
+    return res.status(500).json({ success: false, message: 'Gagal mengganti isi keranjang.' });
+  } finally {
+    koneksi.release();
+  }
+}
+
 module.exports = {
+  gantiIsiKeranjang,
   getKeranjang,
   tambahItemKeranjang,
   updateJumlahItemKeranjang,

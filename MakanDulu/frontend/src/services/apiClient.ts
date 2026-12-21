@@ -78,6 +78,7 @@ export interface SearchKatalogResponse {
 }
 
 export interface StatusMenuItem {
+  statusToko: boolean;
   id: string;
   idMenu: number;
   idPenjual: number;
@@ -239,6 +240,21 @@ export interface AuthResponse {
   user?: UserProfile & { id: number };
 }
 
+// Token hanya berlaku di halaman yang sedang dibuka. Refresh memulai sesi baru.
+let tokenSesi: string | null = null;
+
+export function mulaiSesi(hasil: AuthResponse, peran: UserProfile['role']): UserProfile {
+  if (!hasil.success || !hasil.token || !hasil.user?.id || hasil.user.role !== peran) {
+    throw new Error(hasil.message || 'Data akun tidak lengkap. Silakan masuk kembali.');
+  }
+  tokenSesi = hasil.token;
+  return hasil.user;
+}
+
+export function akhiriSesi() {
+  tokenSesi = null;
+}
+
 export class ApiError extends Error {
   status: number;
   responseBody?: unknown;
@@ -270,7 +286,7 @@ export const safeParseJson = async <T>(response: Response): Promise<T> => {
 };
 
 const getMenuToken = (): string => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   if (!token) {
     throw new ApiError('Sesi pengguna tidak ditemukan. Silakan login kembali.', 401);
   }
@@ -328,6 +344,20 @@ export const toggleMenuStatus = (idMenu: number, statusAktif?: boolean) =>
 export const hapusMenu = (idMenu: number) =>
   menuRequest<MenuResponse>(`/api/menu/${idMenu}`, 'DELETE');
 
+interface StatusToko {
+  idPenjual: number;
+  statusToko: boolean;
+}
+
+export const getStatusToko = () =>
+  menuRequest<{ data: StatusToko[] }>('/api/status-toko', 'GET');
+
+export const ubahStatusToko = (buka: boolean) =>
+  menuRequest<{ data: StatusToko; message: string }>(
+    buka ? '/api/status-toko/buka' : '/api/status-toko/tutup',
+    'PATCH'
+  );
+
 export const cekStatusMenu = async (): Promise<{ success: boolean; data: StatusMenuItem[] }> => {
   const response = await fetch('/api/menu/status');
   const data = (await safeParseJson(response)) as {
@@ -353,7 +383,7 @@ export interface UploadFotoMenuResponse {
 }
 
 export const uploadFotoMenu = async (file: File): Promise<UploadFotoMenuResponse> => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {};
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -376,7 +406,7 @@ export const uploadFotoMenu = async (file: File): Promise<UploadFotoMenuResponse
 };
 
 export const getProfilPengguna = async (): Promise<AuthResponse> => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   if (!token) {
     throw new ApiError('Token tidak ditemukan.', 401);
   }
@@ -394,7 +424,7 @@ export const getProfilPengguna = async (): Promise<AuthResponse> => {
 };
 
 export const getKatalog = async (idPembeli?: number | string): Promise<KatalogResponse> => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {};
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -413,7 +443,7 @@ export const searchKatalog = async (
   kategori?: string,
   idPembeli?: number | string
 ): Promise<SearchKatalogResponse> => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {};
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -473,7 +503,7 @@ export const masukanItemKeKeranjang = async (
   jumlah: number = 1,
   idPembeli?: number | string
 ): Promise<MasukanItemKeranjangResponse> => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
   };
@@ -500,6 +530,9 @@ export const masukanItemKeKeranjang = async (
 };
 
 export interface CartDbItem {
+  idPenjual: number;
+  statusToko: boolean;
+  statusAktif: boolean;
   id: string;
   idItemKeranjang: number;
   idMenu: number;
@@ -525,7 +558,7 @@ export interface CartDbResponse {
 }
 
 export const getKeranjang = async (idPembeli?: number | string): Promise<CartDbResponse> => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   const query = idPembeli ? `?idPembeli=${idPembeli}` : '';
@@ -542,7 +575,7 @@ export const updateItemKeranjangByMenu = async (
   jumlah: number,
   idPembeli?: number | string
 ) => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -558,7 +591,11 @@ export const updateItemKeranjangByMenu = async (
     headers,
     body: JSON.stringify({ idMenu: numericId, jumlah, idPembeli }),
   });
-  return safeParseJson(response);
+  const data = await safeParseJson<{ success: boolean; message?: string }>(response);
+  if (!response.ok || !data.success) {
+    throw new ApiError(data.message || 'Gagal mengubah jumlah menu.', response.status, data);
+  }
+  return data;
 };
 
 export const getVoucherAktif = async () => {
@@ -602,7 +639,7 @@ export const hapusVoucherPenjual = (idVoucher: number) =>
   menuRequest<VoucherKelolaResponse>(`/api/voucher/${idVoucher}`, 'DELETE');
 
 export const hapusItemKeranjang = async (idItemKeranjang: number | string) => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(`/api/keranjang/item/${idItemKeranjang}`, {
@@ -612,8 +649,13 @@ export const hapusItemKeranjang = async (idItemKeranjang: number | string) => {
   return safeParseJson(response);
 };
 
+export const gantiIsiKeranjang = (items: Array<{ menuId: string; qty: number }>) =>
+  menuRequest<{ success: boolean }>('/api/keranjang', 'PUT', {
+    items: items.map(({ menuId, qty }) => ({ menuId, qty })),
+  });
+
 export const kosongkanKeranjang = async () => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch('/api/keranjang', {
@@ -644,7 +686,7 @@ export interface PreferenceResponse {
 export const simpanPreferensiMakanan = async (
   preferences: UserPreferences
 ): Promise<PreferenceResponse> => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   if (!token) {
     throw new Error('Sesi Pembeli tidak ditemukan. Silakan login kembali.');
   }
@@ -716,7 +758,7 @@ export interface RiwayatPesananResponse {
 }
 
 export const getRiwayatPesanan = async (): Promise<RiwayatPesananResponse> => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {};
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -767,7 +809,7 @@ export interface KirimUlasanResponse {
 export const kirimUlasan = async (
   payload: KirimUlasanPayload
 ): Promise<KirimUlasanResponse> => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
   };
@@ -786,8 +828,26 @@ export const kirimUlasan = async (
   return data;
 };
 
+export interface StatistikUlasanToko {
+  rataRataRating: number;
+  totalUlasan: number;
+}
+
+export const getStatistikUlasanToko = async (idPenjual: number | string, signal?: AbortSignal) => {
+  const response = await fetch(`/api/ulasan/toko/${encodeURIComponent(idPenjual)}`, { signal });
+  const hasil = await safeParseJson<{
+    success: boolean;
+    message?: string;
+    data?: { statistik: StatistikUlasanToko };
+  }>(response);
+  if (!response.ok || !hasil.success || !hasil.data?.statistik) {
+    throw new ApiError(hasil.message || 'Gagal memuat rating restoran.', response.status, hasil);
+  }
+  return hasil.data.statistik;
+};
+
 export const getUlasanPesanan = async (idPesanan: number) => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {};
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -819,7 +879,7 @@ export interface KonteksUlasanPesanan {
 }
 
 export const getKonteksUlasanPesanan = async (idPesanan: number) => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: HeadersInit = {};
   if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -839,7 +899,7 @@ export const postJson = async <TResponse, TPayload>(
   endpoint: string,
   payload: TPayload
 ): Promise<TResponse> => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -1052,7 +1112,7 @@ export interface PenjualOrderItem {
 }
 
 const getAuthHeaders = (): HeadersInit => {
-  const token = localStorage.getItem('makandulu_token');
+  const token = tokenSesi;
   const headers: Record<string, string> = {};
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -1385,6 +1445,8 @@ const apiClient = {
   toggleMenuStatus,
   hapusMenu,
   cekStatusMenu,
+  getStatusToko,
+  ubahStatusToko,
   toggleStokMenu: toggleMenuStatus,
   getProfil: getProfilPengguna,
   getKatalog,
@@ -1396,12 +1458,14 @@ const apiClient = {
   updateItemKeranjangByMenu,
   hapusItemKeranjang,
   kosongkanKeranjang,
+  gantiIsiKeranjang,
   getVoucherAktif,
   validasiVoucherPembeli,
   simpanPreferensiMakanan,
   lewatiPreferensiMakanan,
   getRiwayatPesanan,
   kirimUlasan,
+  getStatistikUlasanToko,
   getUlasanPesanan,
   getKonteksUlasanPesanan,
   uploadFotoMenu,

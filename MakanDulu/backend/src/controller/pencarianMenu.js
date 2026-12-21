@@ -11,17 +11,23 @@ const searchMenu = async (req, res) => {
 
   try {
     const [rows] = await db.execute(
-      `SELECT idMenu, idPenjual, namaMenu, harga, kategori, foto, deskripsi
-       FROM Menu
-       WHERE namaMenu LIKE ?
-       AND statusAktif = TRUE
-       ORDER BY namaMenu ASC`,
+      `SELECT m.idMenu, m.idPenjual, m.namaMenu, m.harga, m.kategori, m.foto, m.deskripsi,
+              p.statusToko, m.stok
+       FROM Menu m
+       JOIN Penjual p ON p.idPenjual = m.idPenjual
+       WHERE m.namaMenu LIKE ?
+       AND m.statusAktif = TRUE
+       ORDER BY m.namaMenu ASC`,
       [`%${search}%`]
     );
 
     return res.json({
       success: true,
-      data: rows,
+      data: rows.map((menu) => ({
+        ...menu,
+        statusToko: Boolean(menu.statusToko),
+        isAvailable: Boolean(menu.statusToko) && Number(menu.stok) > 0,
+      })),
     });
   } catch (error) {
     console.error('[searchMenu] Error:', error);

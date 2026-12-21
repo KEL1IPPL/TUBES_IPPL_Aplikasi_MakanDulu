@@ -100,7 +100,7 @@ const HalamanKatalog: React.FC<HalamanKatalogProps> = ({
                 {!item.isAvailable && (
                   <div className="absolute inset-0 bg-black/60 backdrop-blur-2xs flex items-center justify-center">
                     <span className="px-3 py-1 rounded-xl bg-[#ba1a1a] text-white text-xs font-extrabold shadow-sm">
-                      Stok Habis
+                      {item.statusToko === false ? 'Toko Tutup' : 'Stok Habis'}
                     </span>
                   </div>
                 )}
@@ -150,7 +150,7 @@ const HalamanKatalog: React.FC<HalamanKatalogProps> = ({
               {!item.isAvailable ? (
                 <span className="px-3 py-2 rounded-xl bg-[#e0e0e0] text-[#757575] text-xs font-bold cursor-not-allowed flex items-center gap-1">
                   <span className="material-symbols-outlined text-sm">block</span>
-                  <span>Stok Habis</span>
+                  <span>{item.statusToko === false ? 'Toko Tutup' : 'Stok Habis'}</span>
                 </span>
               ) : !isStoreOpen ? (
                 <span className="px-3 py-2 rounded-xl bg-[#ffdad6] text-[#ba1a1a] text-xs font-bold cursor-not-allowed">

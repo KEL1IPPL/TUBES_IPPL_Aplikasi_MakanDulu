@@ -4,6 +4,7 @@ const express = require('express');
 const router = express.Router();
 const {
   getKeranjang,
+  gantiIsiKeranjang,
   tambahItemKeranjang,
   updateJumlahItemKeranjang,
   hapusItemKeranjang,
@@ -24,6 +25,7 @@ router.get('/', autentikasiOpsional, getKeranjang);
 
 // POST /api/keranjang -> Tambah/Update item ke keranjang
 router.post('/', autentikasiOpsional, tambahItemKeranjang);
+router.put('/', autentikasiJWT, gantiIsiKeranjang);
 
 // PATCH /api/keranjang/menu/:idMenu -> Set jumlah eksplisit item berdasar idMenu
 router.patch('/menu/:idMenu', autentikasiOpsional, updateJumlahItemKeranjang);

@@ -18,7 +18,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onClose,
   userProfile,
   userRole,
-  isStoreOpen = true,
+  isStoreOpen,
   onOpenPreferenceModal,
   onResetData,
   onLogout
@@ -90,7 +90,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     : 'bg-[#ffdad6] text-[#ba1a1a]'
                 }`}
               >
-                {isPembeli ? 'Akun Aktif Terverifikasi' : isStoreOpen ? 'Toko Buka (Menerima Order)' : 'Toko Sedang Tutup'}
+                {isPembeli ? 'Akun Aktif Terverifikasi' : isStoreOpen === undefined ? 'Memuat status toko…' : isStoreOpen ? 'Toko Buka (Menerima Order)' : 'Toko Sedang Tutup'}
               </span>
             </div>
 

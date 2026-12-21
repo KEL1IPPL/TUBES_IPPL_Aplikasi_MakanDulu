@@ -5,6 +5,9 @@ export type PenjualTab = 'pesanan' | 'stok' | 'dashboard' | 'voucher' | 'laporan
 export type ActiveTab = PembeliTab | PenjualTab | 'portal';
 
 export interface MenuItem {
+  idPenjual?: number;
+  statusToko?: boolean;
+  statusAktif?: boolean;
   id: string;
   name: string;
   restaurant: string;
@@ -45,6 +48,8 @@ export interface Voucher {
 }
 
 export interface StoreProfile {
+  idPenjual: number;
+  statusToko: boolean;
   id: string;
   name: string;
   tagline: string;
@@ -63,6 +68,9 @@ export interface StoreProfile {
 }
 
 export interface CartItem {
+  idPenjual?: number;
+  statusToko?: boolean;
+  statusAktif?: boolean;
   id: string;
   menuId: string;
   name: string;

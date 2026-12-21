@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { MenuItem, UserProfile } from '../types';
 import {
   getPesananPenjual,
+  getStatistikUlasanToko,
+  type StatistikUlasanToko,
   konfirmasiPesananPenjual,
   perbaruiStatusPesananTracking,
   simulasiWaktuHabis,
@@ -11,7 +13,8 @@ import HalamanDetailPesanan from './halaman_detail_pesanan';
 
 interface HalamanDashboardPenjualProps {
   menuList: MenuItem[];
-  isStoreOpen: boolean;
+  isStoreOpen: boolean | undefined;
+  sedangMenyimpan: boolean;
   onToggleStoreStatus: () => void;
   onNavigateToMenu: () => void;
   onNavigateToOrders: () => void;
@@ -24,6 +27,7 @@ interface HalamanDashboardPenjualProps {
 const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
   menuList,
   isStoreOpen,
+  sedangMenyimpan,
   onToggleStoreStatus,
   onNavigateToMenu,
   onNavigateToOrders,
@@ -33,8 +37,24 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
   showToast,
 }) => {
   const [orders, setOrders] = useState<PenjualOrderItem[]>([]);
+  const [statistik, setStatistik] = useState<StatistikUlasanToko | null>(null);
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
   const [selectedDetailOrder, setSelectedDetailOrder] = useState<PenjualOrderItem | null>(null);
+
+  useEffect(() => {
+    setStatistik(null);
+    if (!userProfile?.id) return;
+
+    const controller = new AbortController();
+    getStatistikUlasanToko(userProfile.id, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setStatistik(data);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) console.warn('Gagal memuat rating restoran.', error);
+      });
+    return () => controller.abort();
+  }, [userProfile?.id]);
 
   const muatPesananPenjual = useCallback(async () => {
     try {
@@ -210,14 +230,14 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
           <div className="flex items-center gap-3">
             <span className={`w-3.5 h-3.5 rounded-full ${isStoreOpen ? 'bg-[#006c49] animate-pulse' : 'bg-[#ba1a1a]'}`} />
             <span className="text-xs font-black uppercase tracking-wider text-[#5a4138]">
-              Status Operasional Merchant (halaman_dashboard_penjual)
+              Status Toko
             </span>
           </div>
           <h1 className="text-2xl font-black text-[#111c2d]">
-            {userProfile?.storeName || 'Resto Mitra'} • {isStoreOpen ? 'Toko Buka' : 'Toko Tutup'}
+            {userProfile?.storeName || 'Resto Mitra'} • {isStoreOpen === undefined ? 'Memuat status…' : isStoreOpen ? 'Toko Buka' : 'Toko Tutup'}
           </h1>
           <p className="text-xs text-[#5a4138]">
-            {isStoreOpen
+            {isStoreOpen === undefined ? 'Menunggu status toko dari server.' : isStoreOpen
               ? `${userProfile?.storeName || 'Resto'} siap menerima pesanan COD maupun Non-COD yang telah selesai dibayar pembeli.`
               : 'Resto sedang tutup sementara. Pelanggan tidak dapat membuat pesanan baru.'}
           </p>
@@ -225,6 +245,7 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
 
         <button
           type="button"
+          disabled={sedangMenyimpan || isStoreOpen === undefined}
           onClick={onToggleStoreStatus}
           className={`px-6 py-3.5 rounded-2xl text-xs font-black shadow-md transition-all flex items-center gap-2 active:scale-95 shrink-0 ${
             isStoreOpen
@@ -235,7 +256,7 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
           <span className="material-symbols-outlined text-lg">
             {isStoreOpen ? 'store' : 'storefront'}
           </span>
-          <span>{isStoreOpen ? 'Tutup Toko Sementara' : 'Buka Toko Sekarang'}</span>
+          <span>{sedangMenyimpan ? 'Menyimpan…' : isStoreOpen === undefined ? 'Memuat…' : isStoreOpen ? 'Tutup Toko Sementara' : 'Buka Toko Sekarang'}</span>
         </button>
       </div>
 
@@ -573,10 +594,11 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
             Rating Resto
           </span>
           <div className="flex items-center gap-1.5">
-            <span className="text-2xl font-black text-amber-500">★ 4.9</span>
-            <span className="text-xs text-[#5a4138]">(Mitra Resmi)</span>
+            <span className="text-2xl font-black text-amber-500">★ {statistik?.rataRataRating ?? '—'}</span>
           </div>
-          <span className="text-[11px] text-[#006c49] font-bold block">Mitra Pilihan Super</span>
+          <span className="text-[11px] text-[#006c49] font-bold block">
+            {statistik ? `${statistik.totalUlasan} ulasan` : 'Rating belum tersedia'}
+          </span>
         </div>
       </div>
 

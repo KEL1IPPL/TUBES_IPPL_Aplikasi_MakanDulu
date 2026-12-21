@@ -28,7 +28,7 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
 
   // Menus belonging to this store
   const storeMenus = menuList.filter(
-    (item) => item.restaurant.toLowerCase() === storeProfile.name.toLowerCase()
+    (item) => item.idPenjual === storeProfile.idPenjual
   );
 
   const knownStoreCategories = [
@@ -58,7 +58,7 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
 
   // Calculate items from this store in cart
   const storeCartItems = cart.filter(
-    (it) => it.restaurant.toLowerCase() === storeProfile.name.toLowerCase()
+    (it) => it.idPenjual === storeProfile.idPenjual
   );
   const storeCartCount = storeCartItems.reduce((acc, it) => acc + it.qty, 0);
   const storeCartSubtotal = storeCartItems.reduce((acc, it) => acc + it.price * it.qty, 0);
@@ -69,23 +69,25 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
     menuBaru: MenuItem;
   } | null>(null);
 
-  const eksekusiTambahMenu = (menu: MenuItem, timpaKeranjang = false) => {
-    // Sinkronkan ke database Keranjang (kosongkan dulu jika mengganti resto)
-    const syncDb = async () => {
-      try {
-        if (timpaKeranjang) {
-          await apiClient.kosongkanKeranjang();
-        }
+  const eksekusiTambahMenu = async (menu: MenuItem, timpaKeranjang = false) => {
+    if (!isStoreOpen || !menu.isAvailable) {
+      showToast('Tidak Dapat Ditambahkan', 'Toko tutup atau menu tidak tersedia.', true);
+      return;
+    }
+    try {
+      if (timpaKeranjang) {
+        await apiClient.gantiIsiKeranjang([{ menuId: menu.id, qty: 1 }]);
+      } else {
         await apiClient.masukanItemKeKeranjang(menu.id, 1);
-      } catch (err) {
-        console.warn('Gagal sync menu ke database keranjang:', err);
       }
-    };
-    syncDb();
+    } catch (error) {
+      showToast('Tidak Dapat Ditambahkan', error instanceof Error ? error.message : 'Coba lagi.', true);
+      return;
+    }
 
     setCart((prev) => {
       const daftarDasar = timpaKeranjang ? [] : prev;
-      const existing = daftarDasar.find((x) => x.menuId === menu.id || x.name === menu.name);
+      const existing = daftarDasar.find((x) => x.menuId === menu.id);
       if (existing) {
         return daftarDasar.map((x) => (x.id === existing.id ? { ...x, price: menu.price, qty: x.qty + 1 } : x));
       }
@@ -100,6 +102,9 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
           sublabel: menu.modifier || 'Rasa Autentik Gurih',
           restaurant: menu.restaurant,
           stok: menu.stok,
+          idPenjual: menu.idPenjual,
+          statusAktif: menu.statusAktif,
+          statusToko: menu.statusToko,
           isAvailable: menu.isAvailable,
         }
       ];
@@ -123,7 +128,7 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
       return;
     }
 
-    const existingSameStore = cart.find((x) => x.menuId === menu.id || x.name === menu.name);
+    const existingSameStore = cart.find((x) => x.menuId === menu.id);
     if (menu.stok !== undefined && (existingSameStore?.qty || 0) + 1 > menu.stok) {
       showToast('Melebihi Stok Tersedia', `Stok "${menu.name}" hanya tersisa ${menu.stok} porsi.`, true);
       return;
@@ -132,7 +137,7 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
     // Cek apakah keranjang saat ini berisi menu dari toko berbeda
     if (cart.length > 0) {
       const tokoSaatIni = cart[0].restaurant;
-      if (tokoSaatIni && tokoSaatIni.trim().toLowerCase() !== storeProfile.name.trim().toLowerCase()) {
+      if (cart[0].idPenjual !== storeProfile.idPenjual) {
         setModalGantiToko({
           tokoLama: tokoSaatIni,
           tokoBaru: storeProfile.name,
@@ -148,7 +153,6 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
   const konfirmasiGantiToko = () => {
     if (modalGantiToko) {
       eksekusiTambahMenu(modalGantiToko.menuBaru, true);
-      showToast('Resto Diganti', `Keranjang diperbarui dengan menu dari ${modalGantiToko.tokoBaru}.`);
       setModalGantiToko(null);
     }
   };
@@ -368,7 +372,7 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
                       src={item.imageUrl}
                       alt={item.name}
                       className={`w-full h-full object-cover transition-transform duration-300 hover:scale-105 ${
-                        !item.isAvailable ? 'filter grayscale' : !isStoreOpen ? 'filter grayscale-[30%]' : ''
+                        !item.isAvailable ? 'filter grayscale' : ''
                       }`}
                     />
 
@@ -376,7 +380,7 @@ export const ProfilToko: React.FC<ProfilTokoProps> = ({
                     {!item.isAvailable ? (
                       <div className="absolute inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center">
                         <span className="px-3.5 py-1.5 rounded-xl bg-[#ba1a1a] text-white text-xs font-black uppercase tracking-wider shadow-sm">
-                          Stok Habis
+                          {isStoreOpen ? 'Stok Habis' : 'Toko Tutup'}
                         </span>
                       </div>
                     ) : (

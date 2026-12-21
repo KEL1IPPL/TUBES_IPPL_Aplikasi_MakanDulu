@@ -113,6 +113,7 @@ export interface HalamanStatusPesananPembeliProps {
   showToast: (title: string, message: string, isError?: boolean) => void;
   isMerchantView?: boolean;
   onOrderCompleted?: (orderId: string) => void;
+  onReviewSubmitted?: () => void;
 }
 
 export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliProps> = ({
@@ -122,6 +123,7 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
   showToast,
   isMerchantView = false,
   onOrderCompleted,
+  onReviewSubmitted,
 }) => {
   const [orderStatus, setOrderStatus] = useState<TrackingUiStatus>(() =>
     mapDbStatusToUi(currentOrder?.statusPesananDb, currentOrder?.status)
@@ -667,6 +669,7 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
         tags,
         fotoUlasan: photoUrl,
       });
+      onReviewSubmitted?.();
     } finally {
       setIsSubmittingReview(false);
     }

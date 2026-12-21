@@ -1,5 +1,7 @@
 ini buat database make MySQL
 
+Untuk database lama yang belum memiliki kolom `Penjual.statusToko`, jalankan `migrasi_status_toko.sql` sekali. Nilai `1` berarti buka dan `0` berarti tutup. Perubahan ini tidak mengubah stok, status aktif menu, atau pesanan yang sudah masuk.
+
 Kolom `Penjual.saldo` menyimpan dompet internal penjual. Pembayaran non-COD ditambahkan ke saldo ini saat pembeli mengonfirmasi pesanan selesai. Untuk database lama, jalankan `migrasi_saldo_dompet_penjual.sql` satu kali pada database aktif; migrasi menambahkan kolom saldo, menyalin saldo dari tabel lama `SaldoPenjual` jika tersedia, lalu menghapus tabel lama. Tidak ada tabel baru yang dibuat. Fitur penarikan ke rekening belum tersedia.
 
 Jalankan juga `migrasi_rating_ulasan.sql` satu kali untuk menambahkan ringkasan rating pada `Menu` dan `Penjual` serta memastikan satu pesanan hanya dapat memiliki satu ulasan.

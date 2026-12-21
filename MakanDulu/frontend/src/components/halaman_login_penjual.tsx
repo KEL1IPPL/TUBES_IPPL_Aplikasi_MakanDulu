@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UserProfile } from '../types';
-import { login } from '../services/apiClient';
+import { login, mulaiSesi } from '../services/apiClient';
 
 interface HalamanLoginPenjualProps {
   onSuccess: (profile: UserProfile) => void;
@@ -44,9 +44,7 @@ const HalamanLoginPenjual: React.FC<HalamanLoginPenjualProps> = ({
     setIsLoading(true);
     try {
       const data = await login({ email: email.trim(), password, role: 'Penjual' });
-      if (!data.token || !data.user) throw new Error(data.message || 'Respons login tidak lengkap.');
-      localStorage.setItem('makandulu_token', data.token);
-      const profile: UserProfile = { ...data.user, role: 'Penjual' };
+      const profile = mulaiSesi(data, 'Penjual');
       showToast('Login Merchant Berhasil', `Selamat datang di ${profile.storeName || 'Ruang Kerja Resto'}.`);
       onSuccess(profile);
     } catch (error) {

@@ -74,6 +74,8 @@ export const jalankanCheckoutDanPembayaran = async ({
     response = await buatPesanan(payload);
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
+      // Toko tutup tidak berarti stok berubah. Tampilkan pesan dari server.
+      if ((error.responseBody as { code?: string })?.code === 'TOKO_TUTUP') throw error;
       let stokDiperbarui = false;
       try {
         const statusMenu = await cekStatusMenu();
@@ -86,6 +88,8 @@ export const jalankanCheckoutDanPembayaran = async ({
             return {
               ...item,
               stok: statusMenuTerbaru ? Number(statusMenuTerbaru.stok) : 0,
+              statusAktif: statusMenuTerbaru?.statusAktif ?? false,
+              statusToko: statusMenuTerbaru?.statusToko ?? item.statusToko,
               isAvailable: statusMenuTerbaru?.isAvailable ?? false,
             };
           })

@@ -11,7 +11,7 @@ interface KeranjangPembeliProps {
   onOpenAddressModal: () => void;
   onOrderSuccess: (items: CartItem[], total: number, paymentMethod: PaymentMethod, selectedProvider?: string, meta?: OrderSuccessMeta) => void;
   onNavigateToCatalog: () => void;
-  onOpenStoreProfile?: (storeName: string) => void;
+  onOpenStoreProfile?: (idPenjual: number) => void;
   showToast: (title: string, message: string, isError?: boolean) => void;
 }
 
@@ -79,9 +79,12 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
   const discount = calculateDiscount(appliedVoucher, subtotal);
   const totalPayment = cart.length > 0 ? Math.max(0, subtotal + shippingFee + serviceFee - discount) : 0;
 
-  const updateQty = (id: string, delta: number) => {
+  const adaTokoTutup = cart.some((item) => item.statusToko === false);
+
+  const updateQty = async (id: string, delta: number) => {
     const target = cart.find((x) => x.id === id);
     if (target) {
+      if (delta > 0 && !target.statusToko) return;
       if (delta > 0 && target.stok !== undefined && target.qty + delta > target.stok) {
         showToast(
           'Melebihi Stok Tersedia',
@@ -91,9 +94,12 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
         return;
       }
       const nextQty = Math.max(0, target.qty + delta);
-      apiClient.updateItemKeranjangByMenu(target.menuId || target.id, nextQty).catch((err) => {
-        console.warn('Gagal sync perubahan jumlah keranjang:', err);
-      });
+      try {
+        await apiClient.updateItemKeranjangByMenu(target.menuId, nextQty);
+      } catch (error) {
+        showToast('Jumlah Gagal Diubah', error instanceof Error ? error.message : 'Coba lagi.', true);
+        return;
+      }
     }
 
     setCart((prev) =>
@@ -123,6 +129,10 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
       return;
     }
 
+    if (adaTokoTutup) {
+      showToast('Toko Sedang Tutup', 'Silakan pesan kembali saat toko sudah buka.', true);
+      return;
+    }
     const itemHabis = cart.find((item) => item.isAvailable === false);
     if (itemHabis) {
       setAlertNotice({
@@ -288,7 +298,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
                 {onOpenStoreProfile ? (
                   <button
                     type="button"
-                    onClick={() => onOpenStoreProfile(cart[0]?.restaurant || 'Resto Bebek Juara')}
+                    onClick={() => cart[0]?.idPenjual && onOpenStoreProfile(cart[0].idPenjual)}
                     className="text-xs text-[#006c49] font-bold bg-[#6ffbbe]/40 hover:bg-[#6ffbbe]/70 px-2.5 py-0.5 rounded-full transition-colors flex items-center gap-1 cursor-pointer"
                     title="Klik untuk melihat profil toko dan menu lengkap"
                   >
@@ -306,14 +316,17 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
               {/* Items List */}
               <div className="divide-y divide-[#f0f3ff] mt-2">
                 {cart.map((item) => (
-                  <div key={item.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div key={item.id} className={`py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${item.statusToko ? "" : "grayscale opacity-70"}`}>
                     <div className="flex-1">
                       <h4 className="text-sm font-bold text-[#111c2d] leading-snug">{item.name}</h4>
                       <p className="text-xs text-[#a33900] font-semibold mt-0.5">{item.sublabel}</p>
                       <span className="text-xs font-bold text-[#111c2d] mt-1 block">
                         Rp {item.price.toLocaleString('id-ID')} / porsi
                       </span>
-                      {item.stok !== undefined && (
+                      {!item.statusToko && (
+                        <p className="text-sm font-bold">Toko tutup. Pesan setelah toko buka kembali.</p>
+                      )}
+                      {item.statusToko && item.stok !== undefined && (
                         <span
                           className={`text-xs font-semibold mt-1 block ${
                             item.stok === 0 || item.qty > item.stok
@@ -345,6 +358,7 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
                         </span>
                         <button
                           type="button"
+                          disabled={!item.statusToko}
                           onClick={() => updateQty(item.id, 1)}
                           className="w-7 h-7 rounded-lg bg-white text-[#111c2d] flex items-center justify-center font-bold hover:bg-[#dee8ff] transition-colors shadow-xs"
                         >
@@ -680,9 +694,9 @@ export const KeranjangPembeli: React.FC<KeranjangPembeliProps> = ({
               {/* Order Button */}
               <button
                 type="button"
-                disabled={isSubmittingOrder || cart.length === 0}
+                disabled={isSubmittingOrder || cart.length === 0 || adaTokoTutup}
                 onClick={handleSubmitCheckout}
-                className="w-full py-4 rounded-2xl bg-[#a33900] hover:bg-[#cc4900] text-white font-bold text-base shadow-lg shadow-[#a33900]/25 transition-all flex items-center justify-center gap-2 active:scale-[0.99]"
+                className="disabled:opacity-50 disabled:cursor-not-allowed w-full py-4 rounded-2xl bg-[#a33900] hover:bg-[#cc4900] text-white font-bold text-base shadow-lg shadow-[#a33900]/25 transition-all flex items-center justify-center gap-2 active:scale-[0.99]"
               >
                 {isSubmittingOrder ? (
                   <>
