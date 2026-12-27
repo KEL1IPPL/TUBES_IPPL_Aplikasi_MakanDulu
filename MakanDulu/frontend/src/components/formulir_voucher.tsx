@@ -28,7 +28,7 @@ const FormulirVoucher: React.FC<FormulirVoucherProps> = ({
   const [expiryDate, setExpiryDate] = useState(initialVoucher?.expiryDate || '30 November 2026');
   const [tag, setTag] = useState(initialVoucher?.tag || 'Promo Spesial');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!code.trim() || !title.trim()) {
       showToast('Data Belum Lengkap', 'Kode dan judul voucher wajib diisi.', true);
@@ -79,8 +79,8 @@ const FormulirVoucher: React.FC<FormulirVoucherProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">Kode Voucher</label>
-          <input
+          <label htmlFor="voucher-kode" className="block text-xs font-bold text-[#111c2d] mb-1">Kode Voucher</label>
+          <input id="voucher-kode"
             type="text"
             required
             placeholder="misal: DISKON50"
@@ -91,8 +91,8 @@ const FormulirVoucher: React.FC<FormulirVoucherProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">Judul Voucher</label>
-          <input
+          <label htmlFor="voucher-judul" className="block text-xs font-bold text-[#111c2d] mb-1">Judul Voucher</label>
+          <input id="voucher-judul"
             type="text"
             required
             placeholder="misal: Diskon Gajian 25%"
@@ -105,8 +105,8 @@ const FormulirVoucher: React.FC<FormulirVoucherProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">Tipe Diskon</label>
-          <select
+          <label htmlFor="voucher-tipe" className="block text-xs font-bold text-[#111c2d] mb-1">Tipe Diskon</label>
+          <select id="voucher-tipe"
             value={discountType}
             onChange={(e) => setDiscountType(e.target.value as any)}
             className="w-full px-3 py-2 bg-[#f9f9ff] text-xs rounded-xl border border-[#dee8ff] focus:outline-none focus:ring-2 focus:ring-[#a33900]"
@@ -118,10 +118,10 @@ const FormulirVoucher: React.FC<FormulirVoucherProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">
+          <label htmlFor="voucher-nilai" className="block text-xs font-bold text-[#111c2d] mb-1">
             {discountType === 'percentage' ? 'Nilai Diskon (%)' : 'Nilai Potongan (Rp)'}
           </label>
-          <input
+          <input id="voucher-nilai"
             type="number"
             min={1}
             required
@@ -132,8 +132,8 @@ const FormulirVoucher: React.FC<FormulirVoucherProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">Minimal Belanja (Rp)</label>
-          <input
+          <label htmlFor="voucher-minimal" className="block text-xs font-bold text-[#111c2d] mb-1">Minimal Belanja (Rp)</label>
+          <input id="voucher-minimal"
             type="number"
             min={0}
             required
@@ -146,8 +146,8 @@ const FormulirVoucher: React.FC<FormulirVoucherProps> = ({
 
       {discountType === 'percentage' && (
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">Maksimal Potongan Diskon (Rp)</label>
-          <input
+          <label htmlFor="voucher-maksimal" className="block text-xs font-bold text-[#111c2d] mb-1">Maksimal Potongan Diskon (Rp)</label>
+          <input id="voucher-maksimal"
             type="number"
             min={1000}
             value={maxDiscount}
@@ -159,8 +159,8 @@ const FormulirVoucher: React.FC<FormulirVoucherProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">Masa Berlaku / Kadaluarsa</label>
-          <input
+          <label htmlFor="voucher-berlaku" className="block text-xs font-bold text-[#111c2d] mb-1">Masa Berlaku / Kadaluarsa</label>
+          <input id="voucher-berlaku"
             type="text"
             placeholder="misal: 30 November 2026"
             value={expiryDate}
@@ -169,8 +169,8 @@ const FormulirVoucher: React.FC<FormulirVoucherProps> = ({
           />
         </div>
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">Tag Label Voucher</label>
-          <input
+          <label htmlFor="voucher-tag" className="block text-xs font-bold text-[#111c2d] mb-1">Tag Label Voucher</label>
+          <input id="voucher-tag"
             type="text"
             placeholder="misal: Flash Deal / Diskon Toko"
             value={tag}
@@ -181,8 +181,8 @@ const FormulirVoucher: React.FC<FormulirVoucherProps> = ({
       </div>
 
       <div>
-        <label className="block text-xs font-bold text-[#111c2d] mb-1">Deskripsi Tambahan</label>
-        <textarea
+        <label htmlFor="voucher-deskripsi" className="block text-xs font-bold text-[#111c2d] mb-1">Deskripsi Tambahan</label>
+        <textarea id="voucher-deskripsi"
           rows={2}
           placeholder="Tuliskan keterangan syarat dan ketentuan penggunaan voucher..."
           value={description}

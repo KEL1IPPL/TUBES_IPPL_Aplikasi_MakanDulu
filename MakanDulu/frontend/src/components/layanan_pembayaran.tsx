@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { PaymentMethod } from '../types';
 
 interface PaymentTransactionResult {
@@ -12,40 +12,10 @@ interface PaymentTransactionResult {
 }
 
 interface LayananPembayaranProps {
-  onProcessPayment?: (result: PaymentTransactionResult) => void;
-  showToast?: (title: string, message: string, isError?: boolean) => void;
+  lastTransaction?: PaymentTransactionResult | null;
 }
 
-const LayananPembayaran: React.FC<LayananPembayaranProps> = ({
-  onProcessPayment,
-  showToast
-}) => {
-  const [gatewayStatus, setGatewayStatus] = useState<'IDLE' | 'PROCESSING' | 'SUCCESS'>('IDLE');
-  const [lastTransaction, setLastTransaction] = useState<PaymentTransactionResult | null>(null);
-
-  const executePaymentGateway = (method: PaymentMethod, amount: number, provider: string) => {
-    setGatewayStatus('PROCESSING');
-    setTimeout(() => {
-      const result: PaymentTransactionResult = {
-        transactionId: `TXN-${Math.floor(100000 + Math.random() * 900000)}`,
-        paymentMethod: method,
-        amount,
-        status: 'BERHASIL',
-        providerName: provider,
-        authCode: `AUTH-MD-${Date.now().toString().slice(-6)}`,
-        timestamp: new Date().toLocaleTimeString('id-ID')
-      };
-      setLastTransaction(result);
-      setGatewayStatus('SUCCESS');
-      if (showToast) {
-        showToast('Gateway Pembayaran Terverifikasi', `Transaksi ${result.transactionId} telah diautentikasi.`);
-      }
-      if (onProcessPayment) {
-        onProcessPayment(result);
-      }
-    }, 600);
-  };
-
+const LayananPembayaran: React.FC<LayananPembayaranProps> = ({ lastTransaction }) => {
   return (
     <div className="w-full bg-[#f9f9ff] rounded-2xl p-4 border border-[#dee8ff] text-xs space-y-2">
       <div className="flex items-center justify-between">

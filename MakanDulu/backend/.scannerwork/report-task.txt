@@ -2,5 +2,5 @@ projectKey=backend
 serverUrl=http://127.0.0.1:9000
 serverVersion=26.12.0.136340
 dashboardUrl=http://127.0.0.1:9000/dashboard?id=backend
-ceTaskId=4fccc0d9-9600-40ae-8516-d4c9294e87c9
-ceTaskUrl=http://127.0.0.1:9000/api/ce/task?id=4fccc0d9-9600-40ae-8516-d4c9294e87c9
+ceTaskId=b52c0d91-caa8-4f9f-97e3-76249de3265a
+ceTaskUrl=http://127.0.0.1:9000/api/ce/task?id=b52c0d91-caa8-4f9f-97e3-76249de3265a

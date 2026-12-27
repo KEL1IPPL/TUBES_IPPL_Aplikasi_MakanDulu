@@ -1092,7 +1092,7 @@ export interface PenjualOrderItem {
   customerPhone: string;
   customerAddress: string;
   catatan?: string;
-  items: { idMenu: number; name: string; qty: number; modifier: string; price: number; subtotal: number }[];
+  items: { idDetailPesanan?: number; idMenu: number; name: string; qty: number; modifier: string; price: number; subtotal: number }[];
   totalPrice: number;
   discount: number;
   remainingSeconds: number;

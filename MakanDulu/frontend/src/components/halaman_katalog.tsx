@@ -88,8 +88,8 @@ const HalamanKatalog: React.FC<HalamanKatalogProps> = ({
           >
             <div>
               {/* Image & Badges */}
-              <div
-                className="relative w-full h-44 rounded-2xl overflow-hidden bg-[#f0f3ff] cursor-pointer mb-3"
+              <button type="button"
+                className="text-left relative w-full h-44 rounded-2xl overflow-hidden bg-[#f0f3ff] cursor-pointer mb-3"
                 onClick={() => onSelectMenu(item)}
               >
                 <img
@@ -98,17 +98,17 @@ const HalamanKatalog: React.FC<HalamanKatalogProps> = ({
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
                 {!item.isAvailable && (
-                  <div className="absolute inset-0 bg-black/60 backdrop-blur-2xs flex items-center justify-center">
+                  <span className="absolute inset-0 bg-black/60 backdrop-blur-2xs flex items-center justify-center">
                     <span className="px-3 py-1 rounded-xl bg-[#ba1a1a] text-white text-xs font-extrabold shadow-sm">
                       {item.statusToko === false ? 'Toko Tutup' : 'Stok Habis'}
                     </span>
-                  </div>
+                  </span>
                 )}
-                <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/60 text-white text-[10px] font-bold backdrop-blur-xs flex items-center gap-1">
+                <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/60 text-white text-[10px] font-bold backdrop-blur-xs flex items-center gap-1">
                   <span className="text-amber-400">★</span>
                   <span>{item.rating}</span>
-                </div>
-              </div>
+                </span>
+              </button>
 
               {/* Resto & Title */}
               <div className="space-y-1">
@@ -116,10 +116,9 @@ const HalamanKatalog: React.FC<HalamanKatalogProps> = ({
                   {item.restaurant}
                 </span>
                 <h3
-                  onClick={() => onSelectMenu(item)}
                   className="text-sm font-extrabold text-[#111c2d] line-clamp-1 cursor-pointer hover:text-[#cc4900]"
                 >
-                  {item.name}
+                  <button type="button" onClick={() => onSelectMenu(item)} className="text-left w-full">{item.name}</button>
                 </h3>
                 <p className="text-[11px] text-[#5a4138] line-clamp-2 leading-relaxed">
                   {item.description}
@@ -128,9 +127,9 @@ const HalamanKatalog: React.FC<HalamanKatalogProps> = ({
 
               {/* Taste Tags */}
               <div className="flex flex-wrap gap-1 mt-2.5">
-                {(item.tasteCategory || []).map((t, idx) => (
+                {Array.from(new Set(item.tasteCategory)).map((t) => (
                   <span
-                    key={idx}
+                    key={t}
                     className="px-2 py-0.5 rounded-md bg-[#f0f3ff] text-[#5a4138] text-[9px] font-bold uppercase tracking-wider"
                   >
                     #{t}

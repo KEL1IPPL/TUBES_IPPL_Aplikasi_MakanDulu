@@ -71,7 +71,7 @@ const HalamanRegistrasiPenjual: React.FC<HalamanRegistrasiPenjualProps> = ({
     };
   }, [ktpFile, npwpFile, nibFile]);
 
-  const handleMerchRegisterSubmit = async (event: React.FormEvent) => {
+  const handleMerchRegisterSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (!merchOwner.trim()) {
@@ -162,8 +162,8 @@ const HalamanRegistrasiPenjual: React.FC<HalamanRegistrasiPenjualProps> = ({
       <form onSubmit={handleMerchRegisterSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1">Nama Pemilik Usaha *</label>
-            <input
+            <label htmlFor="daftar-penjual-pemilik" className="block text-xs font-bold text-[#111c2d] mb-1">Nama Pemilik Usaha *</label>
+            <input id="daftar-penjual-pemilik"
               type="text"
               required
               value={merchOwner}
@@ -173,8 +173,8 @@ const HalamanRegistrasiPenjual: React.FC<HalamanRegistrasiPenjualProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1">Nama Toko / Restoran *</label>
-            <input
+            <label htmlFor="daftar-penjual-toko" className="block text-xs font-bold text-[#111c2d] mb-1">Nama Toko / Restoran *</label>
+            <input id="daftar-penjual-toko"
               type="text"
               required
               value={merchStoreName}
@@ -187,8 +187,8 @@ const HalamanRegistrasiPenjual: React.FC<HalamanRegistrasiPenjualProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Email Bisnis Restoran *</label>
-            <input
+            <label htmlFor="daftar-penjual-email" className="block text-xs font-bold text-[#111c2d] mb-1.5">Email Bisnis Restoran *</label>
+            <input id="daftar-penjual-email"
               type="email"
               required
               value={merchEmail}
@@ -198,9 +198,9 @@ const HalamanRegistrasiPenjual: React.FC<HalamanRegistrasiPenjualProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Password Toko *</label>
+            <label htmlFor="daftar-penjual-sandi" className="block text-xs font-bold text-[#111c2d] mb-1.5">Password Toko *</label>
             <div className="relative flex items-center">
-              <input
+              <input id="daftar-penjual-sandi"
                 type={showPassword ? 'text' : 'password'}
                 required
                 value={merchPassword}
@@ -221,8 +221,8 @@ const HalamanRegistrasiPenjual: React.FC<HalamanRegistrasiPenjualProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">Nomor Telepon Toko / WhatsApp *</label>
-          <input
+          <label htmlFor="daftar-penjual-telepon" className="block text-xs font-bold text-[#111c2d] mb-1">Nomor Telepon Toko / WhatsApp *</label>
+          <input id="daftar-penjual-telepon"
             type="tel"
             required
             value={merchPhone}
@@ -233,8 +233,8 @@ const HalamanRegistrasiPenjual: React.FC<HalamanRegistrasiPenjualProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">Alamat Lengkap Toko / Dapur Outlet *</label>
-          <textarea
+          <label htmlFor="daftar-penjual-alamat" className="block text-xs font-bold text-[#111c2d] mb-1">Alamat Lengkap Toko / Dapur Outlet *</label>
+          <textarea id="daftar-penjual-alamat"
             rows={2}
             required
             value={merchStoreAddress}
@@ -245,9 +245,9 @@ const HalamanRegistrasiPenjual: React.FC<HalamanRegistrasiPenjualProps> = ({
         </div>
 
         <div className="pt-2">
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">
+          <p className="block text-xs font-bold text-[#111c2d] mb-1.5">
             Unggah Berkas Legalitas Wajib (NIB, KTP Pemilik, NPWP) *
-          </label>
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <input id="register-nib-file" type="file" accept="image/jpeg,image/png,image/webp"
               className="hidden" onChange={(event) => setNibFile(event.target.files?.[0] || null)} />
@@ -282,18 +282,18 @@ const HalamanRegistrasiPenjual: React.FC<HalamanRegistrasiPenjualProps> = ({
         {(ktpNumber || npwpNumber || nibNumber || isScanning) && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-bold text-[#111c2d] mb-1">NIK — 16 digit</label>
-              <input value={ktpNumber} onChange={(event) => setKtpNumber(event.target.value.replace(/\D/g, ''))}
+              <label htmlFor="daftar-penjual-nik" className="block text-xs font-bold text-[#111c2d] mb-1">NIK — 16 digit</label>
+              <input id="daftar-penjual-nik" value={ktpNumber} onChange={(event) => setKtpNumber(event.target.value.replace(/\D/g, ''))}
                 required className="w-full px-3 py-2 rounded-xl bg-[#f0f3ff] text-xs border border-[#dee8ff]" />
             </div>
             <div>
-              <label className="block text-xs font-bold text-[#111c2d] mb-1">NPWP</label>
-              <input value={npwpNumber} onChange={(event) => setNpwpNumber(event.target.value.replace(/\D/g, ''))}
+              <label htmlFor="daftar-penjual-npwp" className="block text-xs font-bold text-[#111c2d] mb-1">NPWP</label>
+              <input id="daftar-penjual-npwp" value={npwpNumber} onChange={(event) => setNpwpNumber(event.target.value.replace(/\D/g, ''))}
                 required className="w-full px-3 py-2 rounded-xl bg-[#f0f3ff] text-xs border border-[#dee8ff]" />
             </div>
             <div>
-              <label className="block text-xs font-bold text-[#111c2d] mb-1">NIB — 13 digit</label>
-              <input value={nibNumber} onChange={(event) => setNibNumber(event.target.value.replace(/\D/g, ''))}
+              <label htmlFor="daftar-penjual-nib" className="block text-xs font-bold text-[#111c2d] mb-1">NIB — 13 digit</label>
+              <input id="daftar-penjual-nib" value={nibNumber} onChange={(event) => setNibNumber(event.target.value.replace(/\D/g, ''))}
                 required className="w-full px-3 py-2 rounded-xl bg-[#f0f3ff] text-xs border border-[#dee8ff]" />
             </div>
           </div>

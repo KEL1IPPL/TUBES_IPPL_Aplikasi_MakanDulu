@@ -6,44 +6,36 @@ const router = express.Router();
 const {
   requestFormBukti,
   unggah_bukti,
+  MAX_FILE_SIZE_BYTES,
 } = require('../controller/form_bukti_pengantaran_controller');
-const { autentikasiJWT } = require('../middleware/autentikasiJWT');
+const { autentikasiJWT, hanyaPenjual } = require('../middleware/autentikasiJWT');
 
-const autentikasiOpsional = (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    return autentikasiJWT(req, res, next);
-  }
-  next();
-};
+router.use(autentikasiJWT, hanyaPenjual);
 
-// Gunakan memoryStorage agar seluruh validasi format & ukuran dieksekusi di controller
 const uploadBuktiMiddleware = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 20 * 1024 * 1024, // Batas keras 20MB agar file >5MB masih masuk ke validasi controller
+    fileSize: MAX_FILE_SIZE_BYTES,
     files: 1,
+    fields: 2,
+    fieldSize: 4096,
+    parts: 3,
   },
 });
 
 // requestFormBukti(idPesanan) -> halaman_form_bukti_pengantaran
-router.get('/:idPesanan', autentikasiOpsional, requestFormBukti);
+router.get('/:idPesanan', requestFormBukti);
 
 // unggah_bukti(file, idPesanan) -> validasi format + simpan bukti_pengantaran + update Pesanan
-router.post('/:idPesanan/unggah', autentikasiOpsional, uploadBuktiMiddleware.single('file'), unggah_bukti);
+router.post('/:idPesanan/unggah', uploadBuktiMiddleware.single('file'), unggah_bukti);
 
 // Error handler khusus upload berkas -> sesuai pesan diagram Alternative Flow #1
-router.use((err, _req, res, _next) => {
-  if (err) {
-    return res.status(400).json({
-      success: false,
-      message: 'Format/Ukuran Berkas Tidak Sesuai',
-      detail: err.message || 'Ukuran atau format berkas foto tidak didukung.',
-    });
-  }
-  return res.status(500).json({
+router.use((err, _req, res, next) => {
+  if (!(err instanceof multer.MulterError)) return next(err);
+  return res.status(400).json({
     success: false,
-    message: 'Gagal memproses berkas bukti pengantaran.',
+    message: 'Format/Ukuran Berkas Tidak Sesuai',
+    detail: err.code === 'LIMIT_FILE_SIZE' ? 'Ukuran berkas maksimal 5 MB.' : 'Periksa jumlah dan ukuran kolom unggahan.',
   });
 });
 

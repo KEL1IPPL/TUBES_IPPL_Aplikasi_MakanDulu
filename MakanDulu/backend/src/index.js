@@ -64,6 +64,7 @@ if (!process.env.JWT_SECRET) {
 // INISIALISASI EXPRESS
 
 const app = express();
+app.disable('x-powered-by');
 
 const PORT = Number(process.env.PORT || 3001);
 const HOST = '0.0.0.0';
@@ -90,15 +91,18 @@ app.use(cors({
     credentials: true
 }));
 
+// Menu memeriksa identitas penjual sebelum membaca foto dalam JSON atau multipart.
+app.use('/api/menu', menuRoutes);
+
 // MIDDLEWARE
 
 app.use(express.json({
-    limit: '20mb'
+    limit: '1mb'
 }));
 
 app.use(express.urlencoded({
     extended: true,
-    limit: '20mb'
+    limit: '1mb'
 }));
 
 // STATIC FILE
@@ -132,8 +136,6 @@ app.get('/api/health', (req, res) => {
 // API ROUTES
 
 app.use('/api/auth', authRoutes);
-
-app.use('/api/menu', menuRoutes);
 
 app.use('/api/katalog', katalogRoutes);
 
@@ -190,11 +192,13 @@ app.use((req, res) => {
 // GLOBAL EXPRESS ERROR HANDLER
 
 app.use((err, req, res, next) => {
-    console.error('[SERVER ERROR]', err);
-
     if (res.headersSent) {
         return next(err);
     }
+    if (err.status === 413) {
+        return res.status(413).json({ success: false, message: 'Ukuran permintaan terlalu besar.' });
+    }
+    console.error('[SERVER ERROR]', err.message);
 
     res.status(err.status || 500).json({
         success: false,

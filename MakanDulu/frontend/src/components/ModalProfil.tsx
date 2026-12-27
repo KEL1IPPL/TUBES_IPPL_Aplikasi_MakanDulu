@@ -1,6 +1,5 @@
 import React from 'react';
 import { UserProfile, UserRole } from '../types';
-import { SITI_AVATAR_URL } from '../data/assets';
 
 interface ProfileModalProps {
   isOpen: boolean;

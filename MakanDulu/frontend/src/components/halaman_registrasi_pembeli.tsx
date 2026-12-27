@@ -20,11 +20,10 @@ const HalamanRegistrasiPembeli: React.FC<HalamanRegistrasiPembeliProps> = ({
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!name.trim()) {
       showToast('Nama Wajib Diisi', 'Masukkan nama lengkap Anda.', true);
@@ -88,8 +87,8 @@ const HalamanRegistrasiPembeli: React.FC<HalamanRegistrasiPembeliProps> = ({
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Nama Lengkap</label>
-          <input
+          <label htmlFor="daftar-pembeli-nama" className="block text-xs font-bold text-[#111c2d] mb-1.5">Nama Lengkap</label>
+          <input id="daftar-pembeli-nama"
             type="text"
             required
             placeholder="misal: Siti Rahmawati"
@@ -101,8 +100,8 @@ const HalamanRegistrasiPembeli: React.FC<HalamanRegistrasiPembeliProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Email</label>
-            <input
+            <label htmlFor="daftar-pembeli-email" className="block text-xs font-bold text-[#111c2d] mb-1.5">Email</label>
+            <input id="daftar-pembeli-email"
               type="email"
               required
               placeholder="nama@email.com"
@@ -112,8 +111,8 @@ const HalamanRegistrasiPembeli: React.FC<HalamanRegistrasiPembeliProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Nomor WhatsApp / HP</label>
-            <input
+            <label htmlFor="daftar-pembeli-telepon" className="block text-xs font-bold text-[#111c2d] mb-1.5">Nomor WhatsApp / HP</label>
+            <input id="daftar-pembeli-telepon"
               type="tel"
               required
               placeholder="0812-xxxx-xxxx"
@@ -125,8 +124,8 @@ const HalamanRegistrasiPembeli: React.FC<HalamanRegistrasiPembeliProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Alamat Pengantaran Utama</label>
-          <input
+          <label htmlFor="daftar-pembeli-alamat" className="block text-xs font-bold text-[#111c2d] mb-1.5">Alamat Pengantaran Utama</label>
+          <input id="daftar-pembeli-alamat"
             type="text"
             placeholder="Jl. Sudirman No. 42 (Gedung B Lt. 3), Jakarta Selatan"
             value={address}
@@ -136,9 +135,9 @@ const HalamanRegistrasiPembeli: React.FC<HalamanRegistrasiPembeliProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Kata Sandi *</label>
+          <label htmlFor="daftar-pembeli-sandi" className="block text-xs font-bold text-[#111c2d] mb-1.5">Kata Sandi *</label>
           <div className="relative flex items-center">
-            <input
+            <input id="daftar-pembeli-sandi"
               type={showPassword ? 'text' : 'password'}
               required
               placeholder="Minimal 8 karakter"

@@ -23,4 +23,11 @@ const autentikasiJWT = (req, res, next) => {
   }
 };
 
-module.exports = { autentikasiJWT };
+const hanyaPenjual = (req, res, next) => {
+  if (req.user?.role !== 'Penjual' || !req.user.id) {
+    return res.status(403).json({ success: false, message: 'Akses hanya untuk penjual.' });
+  }
+  next();
+};
+
+module.exports = { autentikasiJWT, hanyaPenjual };

@@ -67,8 +67,6 @@ const buildLocalProgressBar = (status: TrackingUiStatus): TrackingProgressBar =>
     currentStage = 'Disiapkan';
     progressPersen = 50;
   } else if (status === 'menunggu_pembayaran') {
-    activeIdx = 0;
-    currentStage = 'Dibuat';
     progressPersen = 15;
   }
 
@@ -894,12 +892,13 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
         <div className="my-6 p-6 rounded-3xl bg-[#eef2ff] border-2 border-[#a5b4fc] flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5">
           <div className="flex flex-col sm:flex-row items-start gap-4 flex-1">
             {effectivePodPhoto && (
-              <img
-                src={effectivePodPhoto}
-                alt="Bukti Pengantaran dari Penjual"
-                onClick={() => setIsPodModalOpen(true)}
-                className="w-24 h-24 rounded-2xl object-cover border-2 border-white shadow-md cursor-pointer shrink-0 hover:opacity-90"
-              />
+              <button type="button" aria-label="Perbesar bukti pengantaran" className="shrink-0" onClick={() => setIsPodModalOpen(true)}>
+                <img
+                  src={effectivePodPhoto}
+                  alt="Bukti Pengantaran dari Penjual"
+                  className="w-24 h-24 rounded-2xl object-cover border-2 border-white shadow-md cursor-pointer shrink-0 hover:opacity-90"
+                />
+              </button>
             )}
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 flex-wrap">
@@ -1558,6 +1557,8 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
               ].map((item) => (
                 <label
                   key={item.id}
+                  htmlFor={`alasan-penolakan-${item.id}`}
+                  aria-label={item.title}
                   className={`p-3.5 rounded-2xl border cursor-pointer transition-all flex items-start gap-3 ${
                     rejectReason === item.id
                       ? 'border-[#ba1a1a] bg-[#ffdad6]/30 ring-1 ring-[#ba1a1a]'
@@ -1566,25 +1567,26 @@ export const HalamanStatusPesananPembeli: React.FC<HalamanStatusPesananPembeliPr
                 >
                   <input
                     type="radio"
+                    id={`alasan-penolakan-${item.id}`}
                     name="reject_reason_choice"
                     value={item.id}
                     checked={rejectReason === item.id}
                     onChange={() => setRejectReason(item.id as any)}
                     className="accent-[#ba1a1a] mt-0.5"
                   />
-                  <div>
+                  <span>
                     <span className="text-xs font-bold text-[#111c2d] block">{item.title}</span>
                     <span className="text-[11px] text-[#5a4138] block mt-0.5">{item.desc}</span>
-                  </div>
+                  </span>
                 </label>
               ))}
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#111c2d] mb-1">
+              <label htmlFor="penolakan-catatan" className="block text-xs font-semibold text-[#111c2d] mb-1">
                 Catatan Tambahan untuk Kurir & Resto (Opsional)
               </label>
-              <input
+              <input id="penolakan-catatan"
                 type="text"
                 value={rejectNote}
                 onChange={(e) => setRejectNote(e.target.value)}

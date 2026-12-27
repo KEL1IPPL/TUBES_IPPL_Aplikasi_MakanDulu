@@ -42,7 +42,6 @@ import { ProfilToko } from './views/ProfilToko';
 import { usePreferensiMakanan } from './hooks/usePreferensiMakanan';
 import apiClient, {
   getMenus,
-  toggleMenuStatus,
   MenuApiItem,
   StatusMenuItem,
   akhiriSesi,
@@ -50,7 +49,7 @@ import apiClient, {
 } from './services/apiClient';
 
 // Notifikasi lama di database masih bisa memuat kode pesanan.
-const tanpaNomorPesanan = (teks: string) => teks.replace(/\s*#?MKD?-\d+\b/gi, '').trim();
+const tanpaNomorPesanan = (teks: string) => teks.replace(/#?MKD?-\d+\b/gi, '').replace(/ {2,}/g, ' ').trim();
 
 const ALAMAT_KOSONG: DeliveryAddress = {
   label: 'Rumah',
@@ -78,7 +77,7 @@ const buatOrderRecordDariTracking = (
     : metodeLower.includes('bank')
     ? 'bank_va'
     : 'ewallet';
-  let status: OrderRecord['status'] = 'menunggu_konfirmasi';
+  let status: OrderRecord['status'];
 
   if (statusRaw.includes('menunggu pembayaran')) status = 'menunggu_pembayaran';
   else if (statusRaw.includes('menunggu konfirmasi pembeli')) status = 'menunggu_konfirmasi_pembeli';
@@ -93,6 +92,7 @@ const buatOrderRecordDariTracking = (
   else if (statusRaw.includes('selesai')) status = 'selesai';
   else if (statusRaw.includes('dibatalkan otomatis')) status = 'auto_batal_10mnt';
   else if (statusRaw.includes('batal')) status = 'dibatalkan';
+  else status = 'menunggu_konfirmasi';
 
   const items = (data.items || []).map((item) => ({
     id: `c-${item.idDetailPesanan}`,
@@ -542,7 +542,7 @@ useEffect(() => {
     const pesananBaru: OrderRecord = {
       id: meta?.idPesanan ? `ord-${meta.idPesanan}` : `order-${Date.now()}`,
       idPesanan: meta?.idPesanan,
-      orderNumber: meta?.orderNumber || `MKD-${Math.floor(100000 + Math.random() * 900000)}`,
+      orderNumber: meta?.orderNumber || `MKD-${String(meta?.idPesanan ?? Date.now()).padStart(5, '0')}`,
       midtransOrderId: meta?.midtransOrderId,
       snapToken: meta?.snapToken,
       items: itemBelanja,
@@ -826,7 +826,7 @@ useEffect(() => {
                       const menuIdStr = it.menuId || `menu-${it.idMenu || 1}`;
                       const live = menuPembeli.find((m) => m.id === menuIdStr);
                       return {
-                        id: it.id || `c-${Date.now()}-${Math.random()}`,
+                        id: it.id || `c-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0]}`,
                         menuId: live?.id || menuIdStr,
                         name: live?.name || it.name,
                         price: live?.price ?? it.price,

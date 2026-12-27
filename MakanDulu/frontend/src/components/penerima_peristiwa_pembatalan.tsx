@@ -19,7 +19,6 @@ const PenerimaPeristiwaPembatalan: React.FC<PenerimaPeristiwaPembatalanProps> = 
   showToast
 }) => {
   const [lastEvent, setLastEvent] = useState<CancellationEventPayload | null>(null);
-  const [isListening, setIsListening] = useState(true);
 
   // Listener boundary simulasi Sequence 08D event webhook pembatalan otomatis
   useEffect(() => {
@@ -49,13 +48,13 @@ const PenerimaPeristiwaPembatalan: React.FC<PenerimaPeristiwaPembatalanProps> = 
     <div className="w-full bg-[#f9f9ff] rounded-2xl p-4 border border-[#dee8ff] text-xs space-y-2">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className={`w-2.5 h-2.5 rounded-full ${isListening ? 'bg-[#006c49] animate-pulse' : 'bg-gray-400'}`} />
+          <span className="w-2.5 h-2.5 rounded-full bg-[#006c49] animate-pulse" />
           <span className="font-extrabold text-[#111c2d]">
             Boundary Penerima Peristiwa Pembatalan (Sequence 08D Webhook)
           </span>
         </div>
         <span className="text-[10px] text-[#5a4138] font-mono">
-          Status: {isListening ? 'Aktif Menyimak Event' : 'Nonaktif'}
+          Status: Aktif Menyimak Event
         </span>
       </div>
 

@@ -91,27 +91,26 @@ const HalamanPembayaran: React.FC<HalamanPembayaranProps> = ({
       <div className="bg-white rounded-3xl p-6 border border-[#dee8ff] shadow-sm space-y-4">
         {/* Option 1: E-Wallet */}
         <div
-          onClick={() => setSelectedMethod('ewallet')}
           className={`p-4 rounded-2xl border-2 transition-all cursor-pointer ${
             selectedMethod === 'ewallet'
               ? 'border-[#a33900] bg-[#ffdbce]/20 shadow-xs'
               : 'border-[#dee8ff] bg-white hover:bg-[#f9f9ff]'
           }`}
         >
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-3">
+          <button type="button" aria-pressed={selectedMethod === 'ewallet'} onClick={() => setSelectedMethod('ewallet')} className="text-left w-full flex items-center justify-between mb-2">
+            <span className="flex items-center gap-3">
               <span className="material-symbols-outlined text-xl text-[#a33900]">smartphone</span>
-              <div>
+              <span className="block">
                 <span className="text-xs font-black text-[#111c2d] block">E-Wallet (GoPay, DANA, OVO)</span>
                 <span className="text-[11px] text-[#5a4138]">GoPay, DANA, dan OVO melalui metode pembayaran masing-masing</span>
-              </div>
-            </div>
-            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+              </span>
+            </span>
+            <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
               selectedMethod === 'ewallet' ? 'border-[#a33900] bg-[#a33900]' : 'border-[#cfdaf2]'
             }`}>
               {selectedMethod === 'ewallet' && <div className="w-2 h-2 rounded-full bg-white" />}
-            </div>
-          </div>
+            </span>
+          </button>
 
           {selectedMethod === 'ewallet' && (
             <div className="mt-3 pt-3 border-t border-[#dee8ff]">
@@ -145,27 +144,26 @@ const HalamanPembayaran: React.FC<HalamanPembayaranProps> = ({
 
         {/* Option 2: Virtual Account */}
         <div
-          onClick={() => setSelectedMethod('bank_va')}
           className={`p-4 rounded-2xl border-2 transition-all cursor-pointer ${
             selectedMethod === 'bank_va'
               ? 'border-[#a33900] bg-[#ffdbce]/20 shadow-xs'
               : 'border-[#dee8ff] bg-white hover:bg-[#f9f9ff]'
           }`}
         >
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-3">
+          <button type="button" aria-pressed={selectedMethod === 'bank_va'} onClick={() => setSelectedMethod('bank_va')} className="text-left w-full flex items-center justify-between mb-2">
+            <span className="flex items-center gap-3">
               <span className="material-symbols-outlined text-xl text-[#a33900]">account_balance</span>
-              <div>
+              <span className="block">
                 <span className="text-xs font-black text-[#111c2d] block">Virtual Account (Bank Transfer)</span>
                 <span className="text-[11px] text-[#5a4138]">BCA, BNI, Mandiri otomatis diverifikasi</span>
-              </div>
-            </div>
-            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+              </span>
+            </span>
+            <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
               selectedMethod === 'bank_va' ? 'border-[#a33900] bg-[#a33900]' : 'border-[#cfdaf2]'
             }`}>
               {selectedMethod === 'bank_va' && <div className="w-2 h-2 rounded-full bg-white" />}
-            </div>
-          </div>
+            </span>
+          </button>
 
           {selectedMethod === 'bank_va' && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 pt-3 border-t border-[#dee8ff]">
@@ -191,29 +189,29 @@ const HalamanPembayaran: React.FC<HalamanPembayaranProps> = ({
         </div>
 
         {/* Option 3: COD */}
-        <div
+        <button type="button" aria-pressed={selectedMethod === 'cod'}
           onClick={() => setSelectedMethod('cod')}
-          className={`p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+          className={`text-left w-full p-4 rounded-2xl border-2 transition-all cursor-pointer ${
             selectedMethod === 'cod'
               ? 'border-[#a33900] bg-[#ffdbce]/20 shadow-xs'
               : 'border-[#dee8ff] bg-white hover:bg-[#f9f9ff]'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
+          <span className="flex items-center justify-between">
+            <span className="flex items-center gap-3">
               <span className="material-symbols-outlined text-xl text-[#a33900]">payments</span>
-              <div>
+              <span className="block">
                 <span className="text-xs font-black text-[#111c2d] block">Bayar Tunai di Tempat (COD)</span>
                 <span className="text-[11px] text-[#5a4138]">Bayar tunai ke kurir saat pesanan tiba</span>
-              </div>
-            </div>
-            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+              </span>
+            </span>
+            <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
               selectedMethod === 'cod' ? 'border-[#a33900] bg-[#a33900]' : 'border-[#cfdaf2]'
             }`}>
               {selectedMethod === 'cod' && <div className="w-2 h-2 rounded-full bg-white" />}
-            </div>
-          </div>
-        </div>
+            </span>
+          </span>
+        </button>
       </div>
 
       {/* Confirm Button */}

@@ -403,8 +403,8 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
                 </div>
 
                 <div className="bg-[#f9f9ff] rounded-2xl p-3 border border-[#dee8ff] space-y-1">
-                  {ord.items.map((it, idx) => (
-                    <div key={idx} className="flex justify-between text-xs text-[#111c2d]">
+                  {ord.items.map((it) => (
+                    <div key={it.idDetailPesanan ?? it.idMenu} className="flex justify-between text-xs text-[#111c2d]">
                       <span>
                         <strong>{it.qty}x</strong> {it.name}
                       </span>
@@ -562,9 +562,9 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
           </span>
         </div>
 
-        <div
+        <button type="button"
           onClick={onNavigateToOrders}
-          className="cursor-pointer bg-white rounded-3xl p-5 border border-[#dee8ff] hover:border-[#825100] shadow-2xs space-y-2 transition-all"
+          className="text-left w-full cursor-pointer bg-white rounded-3xl p-5 border border-[#dee8ff] hover:border-[#825100] shadow-2xs space-y-2 transition-all"
         >
           <span className="text-[11px] font-bold text-[#5a4138] uppercase tracking-wider block">
             Antrean Pesanan Aktif
@@ -575,7 +575,7 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
           <span className="text-[11px] text-[#5a4138] block">
             {pesananMenunggu.length} Baru, {pesananDimasak.length} Disiapkan, {pesananDiantar.length} Diantar, {pesananMenungguPembeli.length} Menunggu Pembeli
           </span>
-        </div>
+        </button>
 
         <div className="bg-white rounded-3xl p-5 border border-[#dee8ff] shadow-2xs space-y-2">
           <span className="text-[11px] font-bold text-[#5a4138] uppercase tracking-wider block">
@@ -604,56 +604,56 @@ const HalamanDashboardPenjual: React.FC<HalamanDashboardPenjualProps> = ({
 
       {/* Quick Navigation Panels */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-        <div
+        <button type="button"
           onClick={onNavigateToMenu}
-          className="cursor-pointer bg-white hover:bg-[#f9f9ff] rounded-3xl p-6 border border-[#dee8ff] hover:border-[#825100] transition-all shadow-sm space-y-3 group"
+          className="text-left w-full cursor-pointer bg-white hover:bg-[#f9f9ff] rounded-3xl p-6 border border-[#dee8ff] hover:border-[#825100] transition-all shadow-sm space-y-3 group"
         >
-          <div className="w-12 h-12 rounded-2xl bg-[#ffddb8] text-[#825100] flex items-center justify-center font-bold group-hover:scale-105 transition-transform">
+          <span className="w-12 h-12 rounded-2xl bg-[#ffddb8] text-[#825100] flex items-center justify-center font-bold group-hover:scale-105 transition-transform">
             <span className="material-symbols-outlined text-2xl">restaurant_menu</span>
-          </div>
-          <h3 className="text-base font-extrabold text-[#111c2d]">Kelola Menu & Stok</h3>
-          <p className="text-xs text-[#5a4138] leading-relaxed">
+          </span>
+          <span className="block text-base font-extrabold text-[#111c2d]">Kelola Menu & Stok</span>
+          <span className="block text-xs text-[#5a4138] leading-relaxed">
             Tambah hidangan baru dan sesuaikan ketersediaan porsi harian resto.
-          </p>
+          </span>
           <span className="text-xs font-bold text-[#825100] flex items-center gap-1 group-hover:gap-2 transition-all">
             <span>Buka Kelola Menu</span>
             <span className="material-symbols-outlined text-sm">arrow_forward</span>
           </span>
-        </div>
+        </button>
 
-        <div
+        <button type="button"
           onClick={onNavigateToVoucher}
-          className="cursor-pointer bg-white hover:bg-[#f9f9ff] rounded-3xl p-6 border border-[#dee8ff] hover:border-[#825100] transition-all shadow-sm space-y-3 group"
+          className="text-left w-full cursor-pointer bg-white hover:bg-[#f9f9ff] rounded-3xl p-6 border border-[#dee8ff] hover:border-[#825100] transition-all shadow-sm space-y-3 group"
         >
-          <div className="w-12 h-12 rounded-2xl bg-[#ffdbce] text-[#a33900] flex items-center justify-center font-bold group-hover:scale-105 transition-transform">
+          <span className="w-12 h-12 rounded-2xl bg-[#ffdbce] text-[#a33900] flex items-center justify-center font-bold group-hover:scale-105 transition-transform">
             <span className="material-symbols-outlined text-2xl">loyalty</span>
-          </div>
-          <h3 className="text-base font-extrabold text-[#111c2d]">Kelola Voucher Promo</h3>
-          <p className="text-xs text-[#5a4138] leading-relaxed">
+          </span>
+          <span className="block text-base font-extrabold text-[#111c2d]">Kelola Voucher Promo</span>
+          <span className="block text-xs text-[#5a4138] leading-relaxed">
             Terbitkan kode kupon diskon dan potongan ongkir untuk menarik pelanggan baru.
-          </p>
+          </span>
           <span className="text-xs font-bold text-[#a33900] flex items-center gap-1 group-hover:gap-2 transition-all">
             <span>Buka Kelola Voucher</span>
             <span className="material-symbols-outlined text-sm">arrow_forward</span>
           </span>
-        </div>
+        </button>
 
-        <div
+        <button type="button"
           onClick={onNavigateToReport}
-          className="cursor-pointer bg-white hover:bg-[#f9f9ff] rounded-3xl p-6 border border-[#dee8ff] hover:border-[#825100] transition-all shadow-sm space-y-3 group"
+          className="text-left w-full cursor-pointer bg-white hover:bg-[#f9f9ff] rounded-3xl p-6 border border-[#dee8ff] hover:border-[#825100] transition-all shadow-sm space-y-3 group"
         >
-          <div className="w-12 h-12 rounded-2xl bg-[#6ffbbe]/30 text-[#006c49] flex items-center justify-center font-bold group-hover:scale-105 transition-transform">
+          <span className="w-12 h-12 rounded-2xl bg-[#6ffbbe]/30 text-[#006c49] flex items-center justify-center font-bold group-hover:scale-105 transition-transform">
             <span className="material-symbols-outlined text-2xl">monitoring</span>
-          </div>
-          <h3 className="text-base font-extrabold text-[#111c2d]">Laporan Penjualan</h3>
-          <p className="text-xs text-[#5a4138] leading-relaxed">
+          </span>
+          <span className="block text-base font-extrabold text-[#111c2d]">Laporan Penjualan</span>
+          <span className="block text-xs text-[#5a4138] leading-relaxed">
             Lihat grafik rekapitulasi omzet, tren hidangan terlaris, dan rincian transaksi harian.
-          </p>
+          </span>
           <span className="text-xs font-bold text-[#006c49] flex items-center gap-1 group-hover:gap-2 transition-all">
             <span>Lihat Laporan Omzet</span>
             <span className="material-symbols-outlined text-sm">arrow_forward</span>
           </span>
-        </div>
+        </button>
       </div>
     </div>
   );

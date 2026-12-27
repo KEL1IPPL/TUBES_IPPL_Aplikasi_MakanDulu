@@ -44,13 +44,13 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       showToast('Format Tidak Didukung', 'Harap pilih file gambar (JPG, PNG, atau WebP).', true);
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      showToast('Ukuran Terlalu Besar', 'Maksimal ukuran file foto adalah 10 MB.', true);
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Ukuran Terlalu Besar', 'Maksimal ukuran file foto adalah 5 MB.', true);
       return;
     }
 
@@ -69,7 +69,7 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!name.trim()) {
       showToast('Nama Menu Kosong', 'Harap isi nama menu makanan.', true);
@@ -114,7 +114,7 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
             kategori: updated.category,
             harga: updated.price,
             deskripsi: updated.description,
-            fotoUrl: updated.imageUrl,
+            fotoUrl: selectedFile ? updated.imageUrl : undefined,
             rasaKarakter: updated.tasteCategory,
             modifier: updated.modifier,
             stok: stokNum,
@@ -160,8 +160,8 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Nama Hidangan *</label>
-          <input
+          <label htmlFor="edit-menu-nama" className="block text-xs font-bold text-[#111c2d] mb-1.5">Nama Hidangan *</label>
+          <input id="edit-menu-nama"
             type="text"
             required
             value={name}
@@ -172,8 +172,8 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Kategori Menu *</label>
-            <input
+            <label htmlFor="edit-menu-kategori" className="block text-xs font-bold text-[#111c2d] mb-1.5">Kategori Menu *</label>
+            <input id="edit-menu-kategori"
               type="text"
               required
               maxLength={20}
@@ -185,8 +185,8 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Harga Jual (Rp) *</label>
-            <input
+            <label htmlFor="edit-menu-harga" className="block text-xs font-bold text-[#111c2d] mb-1.5">Harga Jual (Rp) *</label>
+            <input id="edit-menu-harga"
               type="number"
               min={1000}
               required
@@ -199,8 +199,8 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Stok Porsi Tersedia *</label>
-            <input
+            <label htmlFor="edit-menu-stok" className="block text-xs font-bold text-[#111c2d] mb-1.5">Stok Porsi Tersedia *</label>
+            <input id="edit-menu-stok"
               type="number"
               min={0}
               required
@@ -211,8 +211,8 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Modifier / Varian Khusus</label>
-            <input
+            <label htmlFor="edit-menu-varian" className="block text-xs font-bold text-[#111c2d] mb-1.5">Modifier / Varian Khusus</label>
+            <input id="edit-menu-varian"
               type="text"
               placeholder="misal: Sambal Terasi Ekstra"
               value={modifier}
@@ -223,7 +223,7 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Karakter Rasa</label>
+          <p className="block text-xs font-bold text-[#111c2d] mb-1.5">Karakter Rasa</p>
           <div className="flex flex-wrap gap-2">
             {tasteOptions.map((t) => {
               const active = tasteCategory.includes(t);
@@ -247,8 +247,8 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Deskripsi Makanan</label>
-          <textarea
+          <label htmlFor="edit-menu-deskripsi" className="block text-xs font-bold text-[#111c2d] mb-1.5">Deskripsi Makanan</label>
+          <textarea id="edit-menu-deskripsi"
             rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -258,7 +258,7 @@ const HalamanFormEditMenu: React.FC<HalamanFormEditMenuProps> = ({
 
         {/* INPUT BERKAS FOTO MENU (MEMASUKKAN FILE BUKAN LINK) */}
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">
+          <label htmlFor="input-edit-foto-menu" className="block text-xs font-bold text-[#111c2d] mb-1.5">
             Foto Menu Hidangan (Masukkan File Foto)
           </label>
 

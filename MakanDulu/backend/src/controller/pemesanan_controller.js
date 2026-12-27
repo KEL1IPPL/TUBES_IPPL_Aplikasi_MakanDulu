@@ -97,7 +97,7 @@ const buatPesanan = async (req, res) => {
       });
     }
 
-    // --- LANGKAH 11 & 12: Cek Stok Menu (Entity Menu) ---
+    //Cek Stok Menu (Entity Menu) ---
     const placeholders = menuIds.map(() => '?').join(',');
     await connection.beginTransaction();
     transactionStarted = true;
@@ -270,7 +270,7 @@ const buatPesanan = async (req, res) => {
     const statusAwalPesanan = isCOD ? 'Menunggu Konfirmasi Penjual' : 'Menunggu Pembayaran';
     const statusAwalPembayaran = isCOD ? 'Belum Dibayar (COD)' : 'Menunggu Pembayaran';
 
-    // --- LANGKAH 15 & 16: Simpan Pesanan (Entity Pesanan) ---
+    //Simpan Pesanan (Entity Pesanan) ---
     const [pesananResult] = await connection.execute(
       `INSERT INTO Pesanan 
         (idPembeli, idPenjual, idVoucher, tanggalPemesanan, kodeVoucher, alamatPengantaran, catatan, statusPesanan, batasKonfirmasiAt, totalHarga, totalDiskon) 
@@ -316,7 +316,7 @@ const buatPesanan = async (req, res) => {
       });
     }
 
-    // --- LANGKAH 17–20: Simpan Detail Pesanan dari Keranjang (Entity DetailPesanan) ---
+    //Simpan Detail Pesanan dari Keranjang (Entity DetailPesanan) ---
     for (const d of detailItems) {
       await connection.execute(
         `INSERT INTO DetailPesanan 
@@ -326,7 +326,7 @@ const buatPesanan = async (req, res) => {
       );
     }
 
-    // --- LANGKAH 21 & 22: Simpan Data Pembayaran (Entity Pembayaran) ---
+    //Simpan Data Pembayaran (Entity Pembayaran) ---
     const [pembayaranResult] = await connection.execute(
       `INSERT INTO Pembayaran 
         (idPesanan, midtransOrderId, metodePembayaran, statusPembayaran, totalBayar, tanggalPembayaran) 
@@ -353,7 +353,6 @@ const buatPesanan = async (req, res) => {
       console.warn('[buatPesanan] Keranjang DB tidak ditemukan/sudah kosong:', cartErr.message);
     }
 
-    // --- LANGKAH 25 & 26: Proses Pembayaran via Layanan Midtrans [eksternal] ---
     // Inisialisasi Snap dilakukan sebelum commit agar gagal Midtrans tidak meninggalkan pesanan/keranjang menggantung
     let snapToken = null;
     let redirectUrl = null;
@@ -462,7 +461,6 @@ const buatPesanan = async (req, res) => {
       }
     }
 
-    // --- LANGKAH 27: Menampilkan Halaman Pembayaran ---
     return res.status(201).json({
       success: true,
       message: isCOD
@@ -566,7 +564,7 @@ async function prosesReferensiMidtrans(req, res, webhook) {
 const notifikasiMidtrans = (req, res) => prosesReferensiMidtrans(req, res, true);
 const konfirmasiPembayaranSelesai = (req, res) => prosesReferensiMidtrans(req, res, false);
 
-// 4. CEK STATUS PESANAN & PEMBAYARAN (Sekaligus Sinkron Midtrans jika masih Menunggu Pembayaran)
+//CEK STATUS PESANAN & PEMBAYARAN (Sekaligus Sinkron Midtrans jika masih Menunggu Pembayaran)
 const getStatusPesanan = async (req, res) => {
   const { idPesanan } = req.params;
 
@@ -647,7 +645,7 @@ const getStatusPesanan = async (req, res) => {
   }
 };
 
-// 5. AMBIL RIWAYAT PESANAN PEMBELI (Untuk Halaman Riwayat & Ulasan)
+//AMBIL RIWAYAT PESANAN PEMBELI (Untuk Halaman Riwayat & Ulasan)
 const getRiwayatPesanan = async (req, res) => {
   const idPembeliToken = req.user?.id;
   const idPembeliQuery = req.query.idPembeli;

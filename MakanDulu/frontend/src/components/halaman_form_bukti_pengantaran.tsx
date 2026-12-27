@@ -73,7 +73,7 @@ const HalamanFormBuktiPengantaran: React.FC<HalamanFormBuktiPengantaranProps> = 
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setValidationError(null);
 
@@ -168,56 +168,56 @@ const HalamanFormBuktiPengantaran: React.FC<HalamanFormBuktiPengantaranProps> = 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Pemilihan Berkas Foto Nyata */}
         <div className="space-y-2">
-          <label className="block text-xs font-bold text-[#111c2d] uppercase tracking-wider">
+          <label htmlFor="pengantaran-foto" className="block text-xs font-bold text-[#111c2d] uppercase tracking-wider">
             Pilih Berkas Foto Bukti Pengantaran
           </label>
 
-          <input
+          <input id="pengantaran-foto"
             ref={fileInputRef}
             type="file"
             onChange={handleFileChange}
             className="hidden"
           />
 
-          <div
+          <button type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="cursor-pointer rounded-2xl border-2 border-dashed border-[#c3d3f7] hover:border-[#006c49] bg-[#f9f9ff] hover:bg-[#f0f7f4] p-4 transition-all text-center space-y-2"
+            className="w-full cursor-pointer rounded-2xl border-2 border-dashed border-[#c3d3f7] hover:border-[#006c49] bg-[#f9f9ff] hover:bg-[#f0f7f4] p-4 transition-all text-center space-y-2"
           >
             {previewUrl ? (
-              <div className="relative w-full h-48 rounded-xl overflow-hidden bg-[#cfdaf2] border border-[#dee8ff]">
+              <span className="block relative w-full h-48 rounded-xl overflow-hidden bg-[#cfdaf2] border border-[#dee8ff]">
                 <img src={previewUrl} alt="Pratinjau Bukti Pengantaran" className="w-full h-full object-cover" />
-                <div className="absolute bottom-2 left-2 px-2.5 py-1 rounded-md bg-black/70 text-white text-[10px] font-bold">
+                <span className="absolute bottom-2 left-2 px-2.5 py-1 rounded-md bg-black/70 text-white text-[10px] font-bold">
                   {selectedFile
                     ? `${selectedFile.name} (${formatFileSize(selectedFile.size)})`
                     : 'Bukti pengantaran tersimpan sebelumnya'}
-                </div>
-              </div>
+                </span>
+              </span>
             ) : (
-              <div className="py-5 space-y-1.5">
+              <span className="block py-5 space-y-1.5">
                 <span className="material-symbols-outlined text-3xl text-[#006c49]">cloud_upload</span>
-                <p className="text-xs font-bold text-[#111c2d]">
+                <span className="block text-xs font-bold text-[#111c2d]">
                   {selectedFile
                     ? `${selectedFile.name} (${formatFileSize(selectedFile.size)})`
                     : 'Klik untuk memilih berkas foto dari perangkat'}
-                </p>
-                <p className="text-[11px] text-[#5a4138]">
+                </span>
+                <span className="block text-[11px] text-[#5a4138]">
                   Format didukung: {allowedFormats.join(', ')} • Maksimal {maxFileSizeMb} MB
-                </p>
-              </div>
+                </span>
+              </span>
             )}
 
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#dee8ff] text-[11px] font-bold text-[#111c2d] shadow-2xs">
               <span className="material-symbols-outlined text-sm">attach_file</span>
               <span>{selectedFile ? 'Ganti Berkas Foto' : 'Pilih Berkas Foto'}</span>
             </span>
-          </div>
+          </button>
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1">
+          <label htmlFor="pengantaran-keterangan" className="block text-xs font-bold text-[#111c2d] mb-1">
             Keterangan Pengantaran / Penerima
           </label>
-          <input
+          <input id="pengantaran-keterangan"
             type="text"
             placeholder="misal: Diserahkan langsung ke pembeli / dititipkan di resepsionis"
             value={catatanPengantaran}

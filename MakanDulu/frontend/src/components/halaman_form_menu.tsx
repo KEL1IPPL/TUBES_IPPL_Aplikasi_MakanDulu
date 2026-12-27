@@ -47,13 +47,13 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       showToast('Format Tidak Didukung', 'Harap pilih file gambar (JPG, PNG, atau WebP).', true);
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      showToast('Ukuran Terlalu Besar', 'Maksimal ukuran file foto adalah 10 MB.', true);
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Ukuran Terlalu Besar', 'Maksimal ukuran file foto adalah 5 MB.', true);
       return;
     }
 
@@ -85,7 +85,7 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
    * handleSubmit — Langkah 5 pada diagram:
    * halaman_form_menu (Boundary) → tambah_menu → menu_controller (Control)
    */
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFieldErrors([]);
 
@@ -200,15 +200,15 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
             Validasi Gagal — Periksa kembali data berikut:
           </p>
           <ul className="list-disc list-inside space-y-0.5">
-            {fieldErrors.map((err, i) => <li key={i}>{err}</li>)}
+            {Array.from(new Set(fieldErrors)).map((err) => <li key={err}>{err}</li>)}
           </ul>
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Nama Hidangan *</label>
-          <input
+          <label htmlFor="menu-nama" className="block text-xs font-bold text-[#111c2d] mb-1.5">Nama Hidangan *</label>
+          <input id="menu-nama"
             type="text"
             required
             placeholder="misal: Bebek Bakar Madu Pedas Gurih"
@@ -220,8 +220,8 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Kategori Menu *</label>
-            <input
+            <label htmlFor="menu-kategori" className="block text-xs font-bold text-[#111c2d] mb-1.5">Kategori Menu *</label>
+            <input id="menu-kategori"
               type="text"
               required
               maxLength={20}
@@ -233,8 +233,8 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Harga Jual (Rp) *</label>
-            <input
+            <label htmlFor="menu-harga" className="block text-xs font-bold text-[#111c2d] mb-1.5">Harga Jual (Rp) *</label>
+            <input id="menu-harga"
               type="number"
               min={1000}
               required
@@ -247,8 +247,8 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Stok Porsi Tersedia *</label>
-            <input
+            <label htmlFor="menu-stok" className="block text-xs font-bold text-[#111c2d] mb-1.5">Stok Porsi Tersedia *</label>
+            <input id="menu-stok"
               type="number"
               min={0}
               required
@@ -259,8 +259,8 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Modifier / Varian Khusus</label>
-            <input
+            <label htmlFor="menu-varian" className="block text-xs font-bold text-[#111c2d] mb-1.5">Modifier / Varian Khusus</label>
+            <input id="menu-varian"
               type="text"
               placeholder="misal: Sambal Terasi Ekstra"
               value={modifier}
@@ -271,7 +271,7 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Karakter Rasa (Pilih yang sesuai)</label>
+          <p className="block text-xs font-bold text-[#111c2d] mb-1.5">Karakter Rasa (Pilih yang sesuai)</p>
           <div className="flex flex-wrap gap-2">
             {tasteOptions.map((t) => {
               const active = tasteCategory.includes(t);
@@ -295,8 +295,8 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Deskripsi Makanan</label>
-          <textarea
+          <label htmlFor="menu-deskripsi" className="block text-xs font-bold text-[#111c2d] mb-1.5">Deskripsi Makanan</label>
+          <textarea id="menu-deskripsi"
             rows={2}
             placeholder="Jelaskan kelezatan hidangan, bumbu rahasia, dan porsi penyajian..."
             value={description}
@@ -307,7 +307,7 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
 
         {/* INPUT BERKAS FOTO MENU (MEMASUKKAN FILE BUKAN LINK) */}
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">
+          <label htmlFor="input-berkas-foto-menu" className="block text-xs font-bold text-[#111c2d] mb-1.5">
             Foto Menu Hidangan (Masukkan File Foto) *
           </label>
 
@@ -321,22 +321,23 @@ const HalamanFormMenu: React.FC<HalamanFormMenuProps> = ({
           />
 
           {!previewUrl ? (
-            <label
-              htmlFor="input-berkas-foto-menu"
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
               className="w-full border-2 border-dashed border-[#dee8ff] hover:border-[#825100] bg-[#f9f9ff] hover:bg-[#ffddb8]/10 rounded-2xl p-6 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all group"
             >
-              <div className="w-12 h-12 rounded-2xl bg-[#ffddb8] text-[#825100] flex items-center justify-center transition-transform group-hover:scale-110 shadow-xs">
+              <span className="w-12 h-12 rounded-2xl bg-[#ffddb8] text-[#825100] flex items-center justify-center transition-transform group-hover:scale-110 shadow-xs">
                 <span className="material-symbols-outlined text-2xl">add_photo_alternate</span>
-              </div>
-              <div className="text-center">
+              </span>
+              <span className="block text-center">
                 <span className="text-xs font-bold text-[#111c2d] block">
                   Klik untuk Memilih File Foto Makanan
                 </span>
                 <span className="text-[11px] text-[#5a4138] block mt-0.5">
-                  Format didukung: JPG, PNG, atau WebP (Maksimal 10 MB)
+                  Format didukung: JPG, PNG, atau WebP (Maksimal 5 MB)
                 </span>
-              </div>
-            </label>
+              </span>
+            </button>
           ) : (
             <div className="p-3 bg-[#f9f9ff] rounded-2xl border border-[#dee8ff] flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">

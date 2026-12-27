@@ -77,7 +77,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
         idVoucher: data.idVoucher,
         idPenjual: data.idPenjual,
         code: data.kodeVoucher,
-        title: `Potongan ${isPersentase ? `${nilaiDiskon}%` : `Rp ${nilaiDiskon.toLocaleString('id-ID')}`}`,
+        title: isPersentase ? `Potongan ${nilaiDiskon}%` : `Potongan Rp ${nilaiDiskon.toLocaleString('id-ID')}`,
         description: `Diskon berlaku untuk pesanan toko. Sisa kuota: ${data.kuota}.`,
         discountType: isPersentase ? 'percentage' : 'fixed',
         discountValue: nilaiDiskon,
@@ -105,7 +105,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
     }
   };
 
-  const handleApplyCustomCode = async (e: React.FormEvent) => {
+  const handleApplyCustomCode = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const cleanCode = customCode.trim().toUpperCase();
     if (!cleanCode) {
@@ -239,7 +239,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
             const discountPreview = calculateDiscountPreview(voucher);
 
             return (
-              <div
+              <button type="button" aria-pressed={isSelected}
                 key={voucher.id}
                 onClick={() => {
                   if (isEligible) {
@@ -252,7 +252,7 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
                     );
                   }
                 }}
-                className={`p-4 rounded-2xl border transition-all cursor-pointer relative flex flex-col gap-2 ${
+                className={`text-left w-full p-4 rounded-2xl border transition-all cursor-pointer relative flex flex-col gap-2 ${
                   isSelected
                     ? 'bg-[#ffdbce]/40 border-[#a33900] shadow-sm'
                     : isEligible
@@ -260,18 +260,18 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
                     : 'bg-[#f0f3ff]/60 border-[#dee8ff] opacity-60'
                 }`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2">
+                <span className="flex items-start justify-between gap-3">
+                  <span className="flex items-center gap-2">
                     <span className="font-mono text-xs font-extrabold px-2.5 py-1 rounded-lg bg-[#a33900] text-white tracking-wider">
                       {voucher.code}
                     </span>
                     <span className="text-[11px] font-bold text-[#006c49] bg-[#6ffbbe]/40 px-2 py-0.5 rounded-full">
                       {voucher.tag}
                     </span>
-                  </div>
+                  </span>
 
                   {/* Radio Selector */}
-                  <div className="shrink-0 mt-0.5">
+                  <span className="block shrink-0 mt-0.5">
                     <span
                       className={`material-symbols-outlined text-xl ${
                         isSelected ? 'text-[#a33900]' : 'text-[#cfdaf2]'
@@ -279,26 +279,26 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
                     >
                       {isSelected ? 'check_circle' : 'radio_button_unchecked'}
                     </span>
-                  </div>
-                </div>
+                  </span>
+                </span>
 
-                <div>
-                  <h4 className="text-sm font-bold text-[#111c2d] leading-snug">
+                <span className="block">
+                  <span className="block text-sm font-bold text-[#111c2d] leading-snug">
                     {voucher.title}
-                  </h4>
-                  <p className="text-xs text-[#5a4138] mt-0.5 leading-relaxed">
+                  </span>
+                  <span className="block text-xs text-[#5a4138] mt-0.5 leading-relaxed">
                     {voucher.description}
-                  </p>
-                </div>
+                  </span>
+                </span>
 
-                <div className="pt-2 border-t border-[#dee8ff]/60 flex items-center justify-between text-[11px]">
-                  <div className="flex items-center gap-2">
+                <span className="pt-2 border-t border-[#dee8ff]/60 flex items-center justify-between text-[11px]">
+                  <span className="flex items-center gap-2">
                     <span className="text-[#5a4138]">
                       Min. Belanja: <strong>Rp {voucher.minSpend.toLocaleString('id-ID')}</strong>
                     </span>
                     <span className="text-[#dee8ff]">•</span>
                     <span className="text-[#5a4138]">{voucher.expiryDate}</span>
-                  </div>
+                  </span>
 
                   {isEligible ? (
                     <span className="font-bold text-[#a33900]">
@@ -309,8 +309,8 @@ export const VoucherModal: React.FC<VoucherModalProps> = ({
                       Kurang Rp {(voucher.minSpend - subtotal).toLocaleString('id-ID')}
                     </span>
                   )}
-                </div>
-              </div>
+                </span>
+              </button>
             );
           })
           )}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MenuItem, CartItem, DeliveryAddress, PaymentMethod, EWalletProvider, BankProvider, UserPreferences, StoreProfile, OrderSuccessMeta } from '../types';
+import { MenuItem, CartItem, DeliveryAddress, PaymentMethod, UserPreferences, StoreProfile, OrderSuccessMeta } from '../types';
 import { ketersediaanMenu, type StatusPerToko } from '../utils/statusToko';
 import HalamanDetailMenu from '../components/halaman_detail_menu';
 import HalamanHasilPencarian from '../components/halaman_hasil_pencarian';
@@ -92,12 +92,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
     setMenuDetailTerpilih(menu);
   };
 
-  const [metodePembayaranDipilih, setMetodePembayaranDipilih] = useState<PaymentMethod>('ewallet');
-  const [ewalletDipilih, setEwalletDipilih] = useState<EWalletProvider>('GoPay');
-  const [bankDipilih, setBankDipilih] = useState<BankProvider>('Bank BCA');
-  const [alamatTervalidasi, setAlamatTervalidasi] = useState(true);
   const [sedangProsesPesanan, setSedangProsesPesanan] = useState(false);
-  const [pemberitahuanPeringatan, setPemberitahuanPeringatan] = useState<{ teks: string; tipe: 'error' | 'warning' } | null>(null);
 
   // Status Modal Peringatan Ganti Toko (1 Toko per Pesanan)
   const [modalGantiToko, setModalGantiToko] = useState<{
@@ -347,18 +342,13 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
       return;
     }
 
-    if (!alamatTervalidasi) {
+    if (!currentAddress.street?.trim()) {
       showToast('Alamat Belum Diisi', 'Silakan tentukan alamat pengantaran yang valid.', true);
       onOpenAddressModal();
       return;
     }
 
-    const namaPenyedia =
-      metodePembayaranDipilih === 'ewallet'
-        ? `E-Wallet (${ewalletDipilih})`
-        : metodePembayaranDipilih === 'bank_va'
-        ? `Transfer Bank (${bankDipilih})`
-        : 'COD (Bayar Tunai di Tempat)';
+    const namaPenyedia = 'E-Wallet (GoPay)';
 
     setSedangProsesPesanan(true);
 
@@ -372,13 +362,13 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
             qty: c.qty,
           })),
           alamatPengantaran: `${currentAddress.street}, ${currentAddress.details}`,
-          metodePembayaran: metodePembayaranDipilih === 'cod' ? 'COD' : namaPenyedia,
+          metodePembayaran: namaPenyedia,
           ongkir: biayaOngkir + biayaLayanan,
         },
         cart,
         setCart,
         totalPayment: totalPembayaran,
-        paymentMethod: metodePembayaranDipilih,
+        paymentMethod: 'ewallet',
         providerLabel: namaPenyedia,
         onOrderSuccess,
         onFinishUi: () => {
@@ -672,10 +662,9 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                     </div>
 
                     <h4
-                      onClick={() => item.isAvailable && pilihMenuUntukDetail(item)}
                       className="text-sm font-bold text-[#111c2d] leading-snug line-clamp-1 cursor-pointer hover:text-[#cc4900] transition-colors"
                     >
-                      {item.name}
+                      <button type="button" disabled={!item.isAvailable} onClick={() => item.isAvailable && pilihMenuUntukDetail(item)} className="text-left w-full">{item.name}</button>
                     </h4>
                     <p className="text-[11px] text-[#5a4138] mt-1 line-clamp-2">{item.description}</p>
                   </div>
@@ -730,42 +719,42 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
         className="fixed right-3 sm:right-6 z-40 select-none transition-shadow"
       >
         {/* Tombol Keranjang: Fleksibel Digeser Langsung Seluruh Wadah */}
-        <div
+        <button type="button" aria-expanded={drawerKeranjangTerbuka} aria-label="Keranjang belanja"
           onMouseDown={(e) => {
             if (e.button === 0) mulaiGeser(e.clientY);
           }}
           onTouchStart={(e) => mulaiGeser(e.touches[0].clientY)}
           onClick={(e) => {
-            if (referensiGeser.current.sudahPindah) {
+            if (e.detail > 0 && referensiGeser.current.sudahPindah) {
               e.preventDefault();
               e.stopPropagation();
               return;
             }
             setDrawerKeranjangTerbuka(!drawerKeranjangTerbuka);
           }}
-          className="flex items-center bg-white/95 backdrop-blur-md rounded-2xl shadow-xl border-2 border-[#ffdbce] hover:border-[#cc4900] transition-all p-2.5 gap-3 cursor-grab active:cursor-grabbing hover:shadow-2xl active:scale-[0.98]"
+          className="text-left flex items-center bg-white/95 backdrop-blur-md rounded-2xl shadow-xl border-2 border-[#ffdbce] hover:border-[#cc4900] transition-all p-2.5 gap-3 cursor-grab active:cursor-grabbing hover:shadow-2xl active:scale-[0.98]"
           title="Klik untuk membuka keranjang belanja atau geser ke atas/bawah"
         >
           {/* Hanya Ikon Keranjang dengan Badge Jumlah */}
-          <div className="relative w-10 h-10 rounded-xl bg-[#cc4900] text-white flex items-center justify-center shadow-xs shrink-0 pointer-events-none">
+          <span className="relative w-10 h-10 rounded-xl bg-[#cc4900] text-white flex items-center justify-center shadow-xs shrink-0 pointer-events-none">
             <span className="material-symbols-outlined text-2xl">shopping_cart</span>
             {totalJumlahItem > 0 && (
               <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#111c2d] text-white text-[10px] font-black flex items-center justify-center border-2 border-white shadow-2xs">
                 {totalJumlahItem}
               </span>
             )}
-          </div>
+          </span>
 
           {/* Keterangan Berapa Banyak Makanan yang Masuk Beserta Harga */}
-          <div className="flex flex-col text-left pr-2 pointer-events-none">
+          <span className="flex flex-col text-left pr-2 pointer-events-none">
             <span className="text-[11px] font-bold text-[#5a4138]">
               {totalJumlahItem > 0 ? `${totalJumlahItem} Makanan` : '0 Makanan'}
             </span>
             <span className="text-xs sm:text-sm font-black text-[#111c2d] leading-tight">
               Rp {subtotalHargaMenu.toLocaleString('id-ID')}
             </span>
-          </div>
-        </div>
+          </span>
+        </button>
 
         {/* Panel Cepat Keranjang Mini (Bisa di-scroll) */}
         {drawerKeranjangTerbuka && (
@@ -1022,9 +1011,9 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                 }`}
               >
                 <div>
-                  <div
+                  <button type="button"
                     onClick={() => pilihMenuUntukDetail(item)}
-                    className="relative h-44 w-full rounded-2xl overflow-hidden mb-3.5 bg-[#f0f3ff] cursor-pointer"
+                    className="text-left relative h-44 w-full rounded-2xl overflow-hidden mb-3.5 bg-[#f0f3ff] cursor-pointer"
                   >
                     <img
                       src={item.imageUrl}
@@ -1036,11 +1025,11 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                       }}
                     />
                     {!item.isAvailable ? (
-                      <div className="absolute inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center">
+                      <span className="absolute inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center">
                         <span className="px-3 py-1 rounded-xl bg-[#ba1a1a] text-white text-xs font-black shadow-sm uppercase tracking-wider">
                           {item.statusToko ? 'Stok Habis' : 'Toko Tutup'}
                         </span>
-                      </div>
+                      </span>
                     ) : item.stok !== undefined && (
                       <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-lg bg-black/60 backdrop-blur-sm text-white text-[10px] font-bold">
                         Sisa {item.stok} porsi
@@ -1049,7 +1038,7 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                     <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-lg bg-black/60 backdrop-blur-sm text-white text-[10px] font-semibold">
                       {item.distance} • 15-20 mnt
                     </span>
-                  </div>
+                  </button>
 
                   {/* Keterangan Asal Toko & Nama Toko Bisa Dipencet */}
                   <div className="flex items-center justify-between gap-1 mb-1.5">
@@ -1070,10 +1059,9 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                   </div>
 
                   <h3
-                    onClick={() => pilihMenuUntukDetail(item)}
                     className="text-base font-bold text-[#111c2d] leading-snug line-clamp-1 cursor-pointer hover:text-[#cc4900] transition-colors"
                   >
-                    {item.name}
+                    <button type="button" onClick={() => pilihMenuUntukDetail(item)} className="text-left w-full">{item.name}</button>
                   </h3>
                   <p className="text-xs text-[#5a4138] mt-1 line-clamp-2">
                     {item.description}
@@ -1137,12 +1125,12 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {daftarTokoAktif.map((store) => (
-                <div
+                <button type="button"
                   key={store.id}
                   onClick={() => onOpenStoreProfile && onOpenStoreProfile(store.idPenjual)}
-                  className="rounded-2xl bg-white p-3.5 border border-[#dee8ff] hover:border-[#cc4900] shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between group"
+                  className="text-left w-full rounded-2xl bg-white p-3.5 border border-[#dee8ff] hover:border-[#cc4900] shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between group"
                 >
-                  <div className="flex items-center gap-3">
+                  <span className="flex items-center gap-3">
                     <img
                       src={store.logoUrl}
                       alt={store.name}
@@ -1152,23 +1140,23 @@ export const HalamanCheckout: React.FC<HalamanCheckoutProps> = ({
                           'https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=300&q=80';
                       }}
                     />
-                    <div className="flex flex-col min-w-0">
+                    <span className="flex flex-col min-w-0">
                       <span className="text-xs font-bold text-[#111c2d] truncate group-hover:text-[#cc4900] transition-colors">
                         {store.name}{!store.statusToko && ' • Toko Tutup'}
                       </span>
                       <span className="text-[10px] text-[#5a4138] truncate">{store.cuisineType}</span>
-                      <div className="flex items-center gap-1 text-[10px] text-[#825100] font-bold mt-0.5">
+                      <span className="flex items-center gap-1 text-[10px] text-[#825100] font-bold mt-0.5">
                         <span className="material-symbols-outlined text-xs">star</span>
                         <span>{store.rating} ({store.reviewCount})</span>
-                      </div>
-                    </div>
-                  </div>
+                      </span>
+                    </span>
+                  </span>
 
-                  <div className="mt-3 pt-2.5 border-t border-[#f0f3ff] flex items-center justify-between text-[10px] text-[#5a4138]">
+                  <span className="mt-3 pt-2.5 border-t border-[#f0f3ff] flex items-center justify-between text-[10px] text-[#5a4138]">
                     <span>📍 {store.distance}</span>
                     <span className="text-[#a33900] font-bold group-hover:underline">Buka Profil Toko →</span>
-                  </div>
-                </div>
+                  </span>
+                </button>
               ))}
             </div>
           </div>

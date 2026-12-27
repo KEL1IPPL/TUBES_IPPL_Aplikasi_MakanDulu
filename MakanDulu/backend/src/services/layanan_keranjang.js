@@ -2,8 +2,6 @@
 
 const db = require('../config/db');
 
-// Toko bisa tutup setelah pembeli menekan tombol tambah.
-// Periksa lagi saat menulis agar item tidak masuk jika toko sudah tutup.
 async function simpanItemKeranjang(idKeranjang, menu, jumlah, itemLama) {
   const harga = Math.round(Number(menu.harga));
   const subtotal = harga * jumlah;

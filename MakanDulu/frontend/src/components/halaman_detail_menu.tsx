@@ -169,9 +169,9 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
               Profil Rasa & Ciri Khas
             </h3>
             <div className="flex flex-wrap gap-1.5">
-              {(menu.tasteCategory || []).map((t, i) => (
+              {Array.from(new Set(menu.tasteCategory)).map((t) => (
                 <span
-                  key={i}
+                  key={t}
                   className="px-3 py-1 rounded-lg bg-[#ffdbce]/40 text-[#a33900] text-xs font-bold capitalize"
                 >
                   {t}
@@ -186,10 +186,10 @@ const HalamanDetailMenu: React.FC<HalamanDetailMenuProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-[#5a4138] mb-1.5">
+            <label htmlFor="detail-menu-catatan" className="block text-xs font-bold uppercase tracking-wider text-[#5a4138] mb-1.5">
               Catatan Khusus untuk Dapur Resto (Opsional)
             </label>
-            <input
+            <input id="detail-menu-catatan"
               type="text"
               disabled={!menu.isAvailable || !isStoreOpen}
               placeholder={

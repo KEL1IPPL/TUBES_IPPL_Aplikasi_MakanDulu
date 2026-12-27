@@ -399,8 +399,8 @@ const PesananPenjual: React.FC<PesananPenjualProps> = ({
 
                   {/* Ordered Menu Items */}
                   <div className="bg-[#f0f3ff] p-3 rounded-2xl border border-[#dee8ff] space-y-2">
-                    {ord.items.map((it, idx) => (
-                      <div key={idx} className="flex justify-between items-start text-xs">
+                    {ord.items.map((it) => (
+                      <div key={it.idDetailPesanan ?? it.idMenu} className="flex justify-between items-start text-xs">
                         <div>
                           <span className="font-bold text-[#111c2d]">{it.qty}x {it.name}</span>
                           {it.modifier && (

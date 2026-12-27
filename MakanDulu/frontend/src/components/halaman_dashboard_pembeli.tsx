@@ -120,41 +120,41 @@ const HalamanDashboardPembeli: React.FC<HalamanDashboardPembeliProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {recommendedMenus.slice(0, 4).map((menu) => (
-            <div
+            <button type="button" disabled={!menu.isAvailable}
               key={menu.id}
               onClick={() => {
                 if (menu.isAvailable) onSelectMenu(menu);
               }}
-              className={`group rounded-2xl p-3 border transition-all shadow-2xs flex flex-col justify-between ${
+              className={`text-left w-full group rounded-2xl p-3 border transition-all shadow-2xs flex flex-col justify-between ${
                 menu.isAvailable
                   ? 'bg-[#f9f9ff] hover:bg-white border-[#dee8ff] hover:border-[#a33900] hover:shadow-md cursor-pointer'
                   : 'bg-[#f4f4f6] border-[#d8d8de] opacity-60 grayscale cursor-not-allowed'
               }`}
             >
-              <div className="relative w-full h-36 rounded-xl overflow-hidden mb-3 bg-[#dee8ff]">
+              <span className="block relative w-full h-36 rounded-xl overflow-hidden mb-3 bg-[#dee8ff]">
                 <img
                   src={menu.imageUrl}
                   alt={menu.name}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
                 {!menu.isAvailable ? (
-                  <div className="absolute inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center">
+                  <span className="absolute inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center">
                     <span className="px-3 py-1 rounded-xl bg-[#ba1a1a] text-white text-[10px] font-black uppercase tracking-wider shadow-sm">
                       {menu.statusToko === false ? 'Toko Tutup' : 'Stok Habis'}
                     </span>
-                  </div>
+                  </span>
                 ) : (
                   <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/60 text-white text-[10px] font-bold backdrop-blur-xs">
                     ★ {menu.rating}
                   </span>
                 )}
-              </div>
-              <div>
+              </span>
+              <span className="block">
                 <span className="text-[10px] font-bold text-[#a33900] block">{menu.restaurant}</span>
-                <h3 className="text-xs font-extrabold text-[#111c2d] line-clamp-1">{menu.name}</h3>
-                <p className="text-[11px] text-[#5a4138] line-clamp-2 mt-0.5">{menu.description}</p>
-              </div>
-              <div className="mt-3 pt-2 border-t border-[#dee8ff]/60 flex items-center justify-between">
+                <span className="text-xs font-extrabold text-[#111c2d] line-clamp-1">{menu.name}</span>
+                <span className="text-[11px] text-[#5a4138] line-clamp-2 mt-0.5">{menu.description}</span>
+              </span>
+              <span className="mt-3 pt-2 border-t border-[#dee8ff]/60 flex items-center justify-between">
                 <span className="text-xs font-black text-[#a33900]">
                   Rp {menu.price.toLocaleString('id-ID')}
                 </span>
@@ -167,8 +167,8 @@ const HalamanDashboardPembeli: React.FC<HalamanDashboardPembeliProps> = ({
                     Lihat Menu
                   </span>
                 )}
-              </div>
-            </div>
+              </span>
+            </button>
           ))}
         </div>
       </div>

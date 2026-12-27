@@ -16,6 +16,17 @@ import {
 export const sudahLunas = (status?: string | null) =>
   status === 'settlement' || status === 'Pembayaran Berhasil';
 
+export function urlPembayaranMidtrans(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+    if (url.hostname !== 'app.midtrans.com' && url.hostname !== 'app.sandbox.midtrans.com') return null;
+    return url.pathname.startsWith('/snap/') ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 interface JalankanCheckoutParams {
   payload: PesananPayload;
   cart: CartItem[];
@@ -54,10 +65,46 @@ export const getEnabledSnapPayments = (
   return ['bca_va'];
 };
 
-/**
- * Helper terpadu untuk Checkout & Pembayaran Midtrans Snap (Non-COD vs COD).
- * Memastikan pesanan Non-COD HANYA masuk ke penjual setelah pembayaran selesai.
- */
+async function perbaruiStokKeranjang(setCart: JalankanCheckoutParams['setCart']) {
+  const statusMenu = await cekStatusMenu();
+  const stokPerMenu = new Map<number, (typeof statusMenu.data)[number]>();
+  statusMenu.data.forEach((menu) => stokPerMenu.set(Number(menu.idMenu), menu));
+  setCart((itemsSaatIni) =>
+    itemsSaatIni.map((item) => {
+      const idMenu = Number(String(item.menuId || item.id).replace(/\D/g, ''));
+      const statusMenuTerbaru = stokPerMenu.get(idMenu);
+      return {
+        ...item,
+        stok: statusMenuTerbaru ? Number(statusMenuTerbaru.stok) : 0,
+        statusAktif: statusMenuTerbaru?.statusAktif ?? false,
+        statusToko: statusMenuTerbaru?.statusToko ?? item.statusToko,
+        isAvailable: statusMenuTerbaru?.isAvailable ?? false,
+      };
+    })
+  );
+}
+
+async function kirimPesanan(payload: PesananPayload, setCart: JalankanCheckoutParams['setCart']) {
+  try {
+    return await buatPesanan(payload);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 409) throw error;
+    if ((error.responseBody as { code?: string })?.code === 'TOKO_TUTUP') throw error;
+
+    try {
+      await perbaruiStokKeranjang(setCart);
+    } catch (refreshError) {
+      console.error('Gagal memperbarui stok keranjang setelah checkout ditolak:', refreshError);
+      throw error;
+    }
+    throw new ApiError(
+      `${error.message} Stok terbaru sudah diperbarui di keranjang. Sesuaikan jumlah sebelum mencoba lagi.`,
+      error.status,
+      error.responseBody
+    );
+  }
+}
+
 export const jalankanCheckoutDanPembayaran = async ({
   payload,
   cart,
@@ -69,46 +116,7 @@ export const jalankanCheckoutDanPembayaran = async ({
   onFinishUi,
   showToast,
 }: JalankanCheckoutParams): Promise<void> => {
-  let response: Awaited<ReturnType<typeof buatPesanan>>;
-  try {
-    response = await buatPesanan(payload);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 409) {
-      // Toko tutup tidak berarti stok berubah. Tampilkan pesan dari server.
-      if ((error.responseBody as { code?: string })?.code === 'TOKO_TUTUP') throw error;
-      let stokDiperbarui = false;
-      try {
-        const statusMenu = await cekStatusMenu();
-        const stokPerMenu = new Map<number, (typeof statusMenu.data)[number]>();
-        statusMenu.data.forEach((menu) => stokPerMenu.set(Number(menu.idMenu), menu));
-        setCart((itemsSaatIni) =>
-          itemsSaatIni.map((item) => {
-            const idMenu = Number(String(item.menuId || item.id).replace(/\D/g, ''));
-            const statusMenuTerbaru = stokPerMenu.get(idMenu);
-            return {
-              ...item,
-              stok: statusMenuTerbaru ? Number(statusMenuTerbaru.stok) : 0,
-              statusAktif: statusMenuTerbaru?.statusAktif ?? false,
-              statusToko: statusMenuTerbaru?.statusToko ?? item.statusToko,
-              isAvailable: statusMenuTerbaru?.isAvailable ?? false,
-            };
-          })
-        );
-        stokDiperbarui = true;
-      } catch (refreshError) {
-        console.error('Gagal memperbarui stok keranjang setelah checkout ditolak:', refreshError);
-      }
-
-      if (stokDiperbarui) {
-        throw new ApiError(
-          `${error.message} Stok terbaru sudah diperbarui di keranjang; sesuaikan jumlah sebelum mencoba lagi.`,
-          error.status,
-          error.responseBody
-        );
-      }
-    }
-    throw error;
-  }
+  const response = await kirimPesanan(payload, setCart);
   const {
     idPesanan,
     orderNumber,
@@ -226,8 +234,13 @@ export const jalankanCheckoutDanPembayaran = async ({
   }
 
   if (redirectUrl) {
+    const tujuan = urlPembayaranMidtrans(redirectUrl);
     onFinishUi();
-    window.location.href = redirectUrl;
+    if (!tujuan) {
+      showToast('Tautan pembayaran tidak valid', 'Periksa status pesanan sebelum mencoba pembayaran lagi.', true);
+      return;
+    }
+    window.location.assign(tujuan);
     return;
   }
 

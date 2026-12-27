@@ -1,5 +1,4 @@
 import React from 'react';
-import { LOGO_URL } from '../data/assets';
 
 interface HalamanUtamaProps {
   onSelectRole: (role: 'Pembeli' | 'Penjual') => void;

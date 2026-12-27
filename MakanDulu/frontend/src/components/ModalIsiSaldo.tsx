@@ -108,12 +108,12 @@ export const ModalIsiSaldo: React.FC<ModalIsiSaldoProps> = ({
 
               {/* Input Nominal Kustom */}
               <div className="mt-3">
-                <label className="text-[11px] font-semibold text-[#5a4138] block mb-1">
+                <label htmlFor="saldo-nominal" className="text-[11px] font-semibold text-[#5a4138] block mb-1">
                   Atau masukkan nominal lainnya (Rp):
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-xs font-bold text-[#5a4138]">Rp</span>
-                  <input
+                  <input id="saldo-nominal"
                     type="number"
                     min="10000"
                     step="5000"

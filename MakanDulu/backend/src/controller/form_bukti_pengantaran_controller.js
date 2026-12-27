@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const db = require('../config/db');
 const layananNotifikasi = require('../services/layanan_notifikasi');
+const { MAX_FILE_SIZE_BYTES, cocokDenganTipe, ekstensiFotoValid } = require('../validation/foto');
 
 /**
  * Control Object: form_bukti_pengantaran_controller
@@ -26,28 +27,11 @@ const layananNotifikasi = require('../services/layanan_notifikasi');
  * - form_bukti_pengantaran_controller --> halaman_form_bukti_pengantaran: Menampilkan pesan "Format/Ukuran Berkas Tidak Sesuai"
  */
 
-const UPLOAD_DIR = path.join(__dirname, '../../uploads/bukti-pengantaran');
+const UPLOAD_DIR = path.join(process.env.UPLOAD_DIR || path.join(__dirname, '../../uploads'), 'bukti-pengantaran');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
-
-const hasValidImageSignature = (buffer) => {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 4) return false;
-  const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-  const isPng =
-    buffer.length >= 8 &&
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47;
-  const isWebp =
-    buffer.length >= 12 &&
-    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
-    buffer.subarray(8, 12).toString('ascii') === 'WEBP';
-  return isJpeg || isPng || isWebp;
-};
 
 /**
  * Self-call pada diagram: Validasi format berkas foto
@@ -77,7 +61,7 @@ const validasiFormatBerkasFoto = (file) => {
     };
   }
 
-  if (!hasValidImageSignature(file.buffer)) {
+  if (!ekstensiFotoValid(mime, ext) || !cocokDenganTipe(file.buffer, mime)) {
     return {
       valid: false,
       detail: 'Isi berkas tidak dikenali sebagai foto JPG, PNG, atau WebP yang valid.',

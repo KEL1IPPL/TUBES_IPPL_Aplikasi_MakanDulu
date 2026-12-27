@@ -23,7 +23,7 @@ const HalamanLoginPembeli: React.FC<HalamanLoginPembeliProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!email.trim()) {
       showToast('Email Wajib Diisi', 'Masukkan alamat email Anda.', true);
@@ -69,8 +69,8 @@ const HalamanLoginPembeli: React.FC<HalamanLoginPembeliProps> = ({
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Alamat Email</label>
-          <input
+          <label htmlFor="login-pembeli-email" className="block text-xs font-bold text-[#111c2d] mb-1.5">Alamat Email</label>
+          <input id="login-pembeli-email"
             type="email"
             required
             placeholder="nama@email.com"
@@ -82,10 +82,10 @@ const HalamanLoginPembeli: React.FC<HalamanLoginPembeliProps> = ({
 
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className="text-xs font-bold text-[#111c2d]">Kata Sandi</label>
+            <label htmlFor="login-pembeli-sandi" className="text-xs font-bold text-[#111c2d]">Kata Sandi</label>
           </div>
           <div className="relative flex items-center">
-            <input
+            <input id="login-pembeli-sandi"
               type={showPassword ? 'text' : 'password'}
               required
               placeholder="••••••••"

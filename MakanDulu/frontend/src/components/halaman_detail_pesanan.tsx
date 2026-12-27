@@ -149,8 +149,8 @@ const HalamanDetailPesanan: React.FC<HalamanDetailPesananProps> = ({
             Rincian Menu Dipesan
           </h3>
           <div className="divide-y divide-[#f0f3ff] bg-[#f9f9ff] px-4 rounded-2xl border border-[#dee8ff]">
-            {order.items.map((it, idx) => (
-              <div key={idx} className="py-3 flex items-center justify-between text-xs">
+            {order.items.map((it) => (
+              <div key={it.idDetailPesanan ?? it.idMenu} className="py-3 flex items-center justify-between text-xs">
                 <div>
                   <span className="font-extrabold text-[#111c2d] text-sm">
                     {it.qty}x {it.name}

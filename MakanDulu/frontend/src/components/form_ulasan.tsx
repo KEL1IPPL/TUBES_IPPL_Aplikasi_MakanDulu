@@ -118,7 +118,7 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMessage(null);
     try {
@@ -219,9 +219,9 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
 
       {/* Review Tags */}
       <div>
-        <label className="block text-xs font-bold text-[#111c2d] mb-2 uppercase tracking-wider">
+        <p className="block text-xs font-bold text-[#111c2d] mb-2 uppercase tracking-wider">
           Pilih Kelebihan Menu:
-        </label>
+        </p>
         <div className="flex flex-wrap gap-2">
           {reviewTags.map((tag) => {
             const active = selectedTags.includes(tag);
@@ -246,10 +246,10 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
 
       {/* Comment Field (Ulasan Teks) */}
       <div>
-        <label className="block text-xs font-bold text-[#111c2d] mb-1.5 uppercase tracking-wider">
+        <label htmlFor="ulasan-saran" className="block text-xs font-bold text-[#111c2d] mb-1.5 uppercase tracking-wider">
           Tulis Ulasan atau Saran Makanan (Opsional)
         </label>
-        <textarea
+        <textarea id="ulasan-saran"
           rows={3}
           value={comment}
           onChange={(e) => setComment(e.target.value)}
@@ -266,7 +266,7 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
 
       {/* Food Photo Input (Foto Makanan) */}
       <div>
-        <label className="block text-xs font-bold text-[#111c2d] mb-1.5 uppercase tracking-wider">
+        <label htmlFor="ulasan-foto" className="block text-xs font-bold text-[#111c2d] mb-1.5 uppercase tracking-wider">
           Lampirkan Foto Makanan (Opsional)
         </label>
         <label className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-[#dee8ff] hover:border-[#a33900] bg-[#f9f9ff] transition-colors text-xs font-bold text-[#5a4138] ${
@@ -274,7 +274,7 @@ const FormUlasan: React.FC<FormUlasanProps> = ({
         }`}>
           <span className="material-symbols-outlined text-lg text-[#a33900]">add_a_photo</span>
           <span>{isProcessingPhoto ? 'Memproses foto...' : 'Pilih Foto dari Galeri / Kamera'}</span>
-          <input
+          <input id="ulasan-foto"
             type="file"
             accept="image/jpeg,image/png,image/webp"
             onChange={handleFileChange}

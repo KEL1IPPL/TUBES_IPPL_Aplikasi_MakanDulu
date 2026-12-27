@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { UserRole, PembeliTab, PenjualTab, UserProfile, NotifikasiItem } from '../types';
-import { LOGO_URL, SITI_AVATAR_URL } from '../data/assets';
+import { PembeliTab, PenjualTab, UserProfile, NotifikasiItem } from '../types';
+import { LOGO_URL } from '../data/assets';
 
 export interface HeaderProps {
   userRole: 'Pembeli' | 'Penjual';
@@ -64,8 +64,8 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="fixed top-0 left-0 right-0 z-50 bg-[#f9f9ff]/95 backdrop-blur-xl shadow-xs border-b border-[#dee8ff]">
       <div className="h-16 w-full px-4 sm:px-6 lg:px-10 flex items-center justify-between border-b border-[#dee8ff]/60">
         {/* Merk MakanDulu */}
-        <div
-          className="flex items-center gap-3 cursor-pointer group"
+        <button type="button"
+          className="text-left flex items-center gap-3 cursor-pointer group"
           onClick={() => {
             if (userRole === 'Pembeli') setActivePembeliTab('katalog');
             else setActivePenjualTab('pesanan');
@@ -76,15 +76,15 @@ export const Header: React.FC<HeaderProps> = ({
             className="h-8 w-auto object-contain transition-transform group-hover:scale-105"
             src={LOGO_URL}
           />
-          <div className="flex flex-col">
+          <span className="flex flex-col">
             <span className="text-lg font-black text-[#111c2d] leading-tight tracking-tight">
               MakanDulu
             </span>
             <span className="text-[10px] font-bold text-[#5a4138]/80 uppercase tracking-widest leading-none">
               {userRole === 'Pembeli' ? 'Ecosystem Kuliner' : 'Mitra Merchant'}
             </span>
-          </div>
-        </div>
+          </span>
+        </button>
 
         {/* Profil Pengguna & Alat di Kanan */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -122,26 +122,26 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
                 <div className="divide-y divide-[#f0f3ff] max-h-72 overflow-y-auto">
                   {daftarNotifikasi.map((item) => (
-                    <div
+                    <button type="button"
                       key={item.id}
                       onClick={() => {
                         setTampilkanNotifikasi(false);
                         if (userRole === 'Pembeli') setActivePembeliTab('tracking');
                         else setActivePenjualTab('pesanan');
                       }}
-                      className={`p-2 hover:bg-[#f9f9ff] rounded-lg transition-colors cursor-pointer ${
+                      className={`text-left w-full p-2 hover:bg-[#f9f9ff] rounded-lg transition-colors cursor-pointer ${
                         item.unread ? 'bg-[#fff7f4]' : ''
                       }`}
                     >
-                      <div className="flex justify-between items-start gap-2">
+                      <span className="flex justify-between items-start gap-2">
                         <span className={`text-xs font-bold ${item.tipe === 'auto_cancel' ? 'text-[#ba1a1a]' : 'text-[#111c2d]'}`}>
                           {item.unread && '• '}
                           {item.title}
                         </span>
                         <span className="text-[10px] text-[#5a4138] shrink-0">{item.time}</span>
-                      </div>
-                      <p className="text-[11px] text-[#5a4138] mt-0.5 leading-snug">{item.desc}</p>
-                    </div>
+                      </span>
+                      <span className="block text-[11px] text-[#5a4138] mt-0.5 leading-snug">{item.desc}</span>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -150,12 +150,12 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Profil Pengguna */}
           <div className="relative flex items-center gap-1.5 bg-white p-1 rounded-2xl border border-[#dee8ff] shadow-xs">
-            <div
+            <button type="button"
               onClick={() => {
                 if (onOpenProfileModal) onOpenProfileModal();
                 else setTampilkanMenuProfil(!tampilkanMenuProfil);
               }}
-              className="flex items-center gap-2 pl-1 pr-1 cursor-pointer hover:opacity-90 transition-opacity"
+              className="text-left flex items-center gap-2 pl-1 pr-1 cursor-pointer hover:opacity-90 transition-opacity"
               title="Lihat Detail Profil Akun"
             >
               <img
@@ -169,7 +169,7 @@ export const Header: React.FC<HeaderProps> = ({
                   userRole === 'Pembeli' ? 'a33900' : '825100'
                 }&bold=true`}
               />
-              <div className="hidden sm:flex flex-col text-left">
+              <span className="hidden sm:flex flex-col text-left">
                 <span className="text-xs font-bold text-[#111c2d] leading-snug truncate max-w-[140px]">
                   {userRole === 'Pembeli'
                     ? (userProfile?.name || 'Akun Pembeli')
@@ -180,8 +180,8 @@ export const Header: React.FC<HeaderProps> = ({
                     ? 'Food Explorer'
                     : (userProfile?.name ? `Pemilik: ${userProfile.name}` : 'Mitra Kuliner')}
                 </span>
-              </div>
-            </div>
+              </span>
+            </button>
 
             {/* Menu Dropdown Arrow */}
             <button

@@ -480,6 +480,7 @@ const getPesananPenjual = async (req, res) => {
     for (const it of itemRows) {
       if (!itemsByPesanan[it.idPesanan]) itemsByPesanan[it.idPesanan] = [];
       itemsByPesanan[it.idPesanan].push({
+        idDetailPesanan: it.idDetailPesanan,
         idMenu: it.idMenu,
         name: it.namaMenu,
         qty: it.jumlah,

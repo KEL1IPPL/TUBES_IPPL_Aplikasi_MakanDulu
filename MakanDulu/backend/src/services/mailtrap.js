@@ -12,6 +12,7 @@ if (process.env.OTP_EMAIL_PROVIDER === "gmail") {
     } else {
         transporter = nodemailer.createTransport({
             service: "gmail",
+            secure: true,
             auth: {
                 user: process.env.GMAIL_USER,
                 pass: process.env.GMAIL_APP_PASS,
@@ -29,9 +30,12 @@ if (process.env.OTP_EMAIL_PROVIDER === "gmail") {
         transporter = null;
         emailPengirim = null;
     } else {
+        const port = Number(process.env.MAILTRAP_PORT || 2525);
         transporter = nodemailer.createTransport({
             host: process.env.MAILTRAP_HOST,
-            port: Number(process.env.MAILTRAP_PORT || 2525),
+            port,
+            secure: port === 465,
+            requireTLS: true,
             auth: {
                 user: process.env.MAILTRAP_USER,
                 pass: process.env.MAILTRAP_PASS,

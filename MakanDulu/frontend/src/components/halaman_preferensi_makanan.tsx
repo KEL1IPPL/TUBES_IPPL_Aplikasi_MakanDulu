@@ -185,10 +185,10 @@ const HalamanPreferensiMakanan: React.FC<HalamanPreferensiMakananProps> = ({
             {tasteOptions.map((taste) => {
               const active = selectedTastes.includes(taste.id);
               return (
-                <div
+                <button type="button" aria-pressed={active}
                   key={taste.id}
                   onClick={() => toggleTaste(taste.id)}
-                  className={`p-3.5 rounded-2xl cursor-pointer border-2 transition-all flex items-start gap-3 ${
+                  className={`text-left w-full p-3.5 rounded-2xl cursor-pointer border-2 transition-all flex items-start gap-3 ${
                     active
                       ? 'border-[#a33900] bg-[#ffdbce]/30 shadow-xs'
                       : 'border-[#dee8ff] bg-white hover:bg-[#f9f9ff]'
@@ -197,11 +197,11 @@ const HalamanPreferensiMakanan: React.FC<HalamanPreferensiMakananProps> = ({
                   <span className={`material-symbols-outlined text-xl ${active ? 'text-[#a33900]' : 'text-[#5a4138]'}`}>
                     {taste.icon}
                   </span>
-                  <div>
+                  <span className="block">
                     <span className="text-xs font-bold text-[#111c2d] block">{taste.label}</span>
                     <span className="text-[11px] text-[#5a4138] block mt-0.5 leading-tight">{taste.desc}</span>
-                  </div>
-                </div>
+                  </span>
+                </button>
               );
             })}
           </div>

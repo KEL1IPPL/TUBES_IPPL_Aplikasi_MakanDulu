@@ -47,7 +47,7 @@ const HalamanKonfirmasiPesanan: React.FC<HalamanKonfirmasiPesananProps> = ({
 
   const finalTotal = Math.max(0, subtotal + shippingFee + serviceFee - discountAmount);
 
-  const handleApplyCode = (e: React.FormEvent) => {
+  const handleApplyCode = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const clean = voucherInputCode.trim().toUpperCase();
     if (!clean) {
@@ -237,7 +237,7 @@ const HalamanKonfirmasiPesanan: React.FC<HalamanKonfirmasiPesananProps> = ({
               <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                 <span className="text-[11px] text-[#5a4138] block font-semibold">Pilih dari voucher yang tersedia:</span>
                 {voucherList.map((v) => (
-                  <div
+                  <button type="button"
                     key={v.id}
                     onClick={() => {
                       if (subtotal >= v.minSpend) {
@@ -247,18 +247,18 @@ const HalamanKonfirmasiPesanan: React.FC<HalamanKonfirmasiPesananProps> = ({
                         showToast('Syarat Kurang', `Min belanja Rp ${v.minSpend.toLocaleString('id-ID')}`, true);
                       }
                     }}
-                    className={`p-2.5 rounded-xl border text-xs cursor-pointer transition-all flex items-center justify-between ${
+                    className={`text-left w-full p-2.5 rounded-xl border text-xs cursor-pointer transition-all flex items-center justify-between ${
                       subtotal >= v.minSpend
                         ? 'border-[#dee8ff] hover:border-[#a33900] bg-[#f9f9ff]'
                         : 'border-[#dee8ff]/50 bg-gray-50 opacity-60'
                     }`}
                   >
-                    <div>
+                    <span className="block">
                       <span className="font-mono font-bold text-[#111c2d] block">{v.code}</span>
                       <span className="text-[10px] text-[#5a4138]">{v.title}</span>
-                    </div>
+                    </span>
                     <span className="text-[10px] text-[#a33900] font-bold">Pilih</span>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}

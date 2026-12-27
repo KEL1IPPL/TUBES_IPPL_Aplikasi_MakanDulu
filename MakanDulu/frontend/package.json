@@ -9,7 +9,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "sonar": "sonar-scanner-npm",
+    "test": "node --import tsx --test test/*.test.mjs",
+    "coverage": "c8 --all --src src --extension .ts --extension .tsx --reporter=lcov --reporter=text-summary npm test"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -24,6 +27,8 @@
     "motion": "^12.23.24"
   },
   "devDependencies": {
+    "@sonar/scan": "^5.1.0",
+    "c8": "^10.1.3",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

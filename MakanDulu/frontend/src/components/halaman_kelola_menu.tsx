@@ -32,7 +32,7 @@ const HalamanKelolaMenu: React.FC<HalamanKelolaMenuProps> = ({
 
   /** Ambil idMenu numerik dari id string "menu-123" atau "menu-local-..." */
   const getIdMenu = (item: MenuItem): number | null => {
-    const match = item.id.match(/^menu-(\d+)$/);
+    const match = /^menu-(\d+)$/.exec(item.id);
     return match ? Number(match[1]) : null;
   };
 

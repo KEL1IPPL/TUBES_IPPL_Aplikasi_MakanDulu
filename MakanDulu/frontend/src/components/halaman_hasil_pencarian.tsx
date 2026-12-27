@@ -66,10 +66,7 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
             {searchResult.data.map((menu) => (
               <div
                 key={menu.id}
-                onClick={() => {
-                  if (menu.isAvailable) onSelectMenu(menu);
-                }}
-                className={`group rounded-2xl p-4 border transition-all shadow-2xs flex flex-col justify-between ${
+                className={`relative group rounded-2xl p-4 border transition-all shadow-2xs flex flex-col justify-between ${
                   menu.isAvailable
                     ? 'bg-[#f9f9ff] hover:bg-white border-[#dee8ff] hover:border-[#cc4900] hover:shadow-md cursor-pointer'
                     : 'bg-[#f4f4f6] border-[#d8d8de] opacity-60 grayscale cursor-not-allowed'
@@ -129,7 +126,7 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                         e.stopPropagation();
                         onSelectMenu(menu);
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-[#f0f3ff] hover:bg-[#dee8ff] text-[#cc4900] text-xs font-bold transition-all"
+                      className={`px-3 py-1.5 rounded-xl bg-[#f0f3ff] hover:bg-[#dee8ff] text-[#cc4900] text-xs font-bold transition-all ${menu.isAvailable ? "after:absolute after:inset-0 after:rounded-2xl" : ""}`}
                     >
                       Detail
                     </button>
@@ -149,7 +146,7 @@ export const HalamanHasilPencarian: React.FC<HalamanHasilPencarianProps> = ({
                           e.stopPropagation();
                           onAddToCart(menu);
                         }}
-                        className="px-3 py-1.5 rounded-xl bg-[#cc4900] hover:bg-[#a33900] text-white text-xs font-bold transition-all shadow-xs active:scale-95"
+                        className="relative z-10 px-3 py-1.5 rounded-xl bg-[#cc4900] hover:bg-[#a33900] text-white text-xs font-bold transition-all shadow-xs active:scale-95"
                       >
                         + Keranjang
                       </button>

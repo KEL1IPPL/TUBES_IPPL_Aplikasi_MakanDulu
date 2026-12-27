@@ -48,7 +48,7 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
     }
   }, [timer, resendError]);
 
-  const handleRequestOtp = async (e: React.FormEvent) => {
+  const handleRequestOtp = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!email.trim()) {
       showToast('Email Wajib Diisi', 'Masukkan alamat email terdaftar.', true);
@@ -93,7 +93,7 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
     }
   };
 
-  const handleVerifyOtp = async (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!/^\d{6}$/.test(otp)) {
       showToast('Kode OTP Belum Lengkap', 'Masukkan 6 digit kode OTP.', true);
@@ -117,7 +117,7 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
     }
   };
 
-  const handleResetPassword = async (e: React.FormEvent) => {
+  const handleResetPassword = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newPassword.trim()) {
       showToast('Password Wajib Diisi', 'Masukkan kata sandi baru.', true);
@@ -167,8 +167,8 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
           </p>
 
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Alamat Email Terdaftar</label>
-            <input
+            <label htmlFor="reset-email" className="block text-xs font-bold text-[#111c2d] mb-1.5">Alamat Email Terdaftar</label>
+            <input id="reset-email"
               type="email"
               required
               placeholder="nama@email.com"
@@ -196,8 +196,8 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Masukkan Kode OTP</label>
-            <input
+            <label htmlFor="reset-otp" className="block text-xs font-bold text-[#111c2d] mb-1.5">Masukkan Kode OTP</label>
+            <input id="reset-otp"
               type="text"
               required
               maxLength={6}
@@ -245,8 +245,8 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
       {step === 'new_password' && (
         <form onSubmit={handleResetPassword} className="space-y-4">
           <div className="relative">
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Kata Sandi Baru</label>
-            <input
+            <label htmlFor="reset-sandi" className="block text-xs font-bold text-[#111c2d] mb-1.5">Kata Sandi Baru</label>
+            <input id="reset-sandi"
               type={showNewPassword ? 'text' : 'password'}
               required
               placeholder="••••••••"
@@ -262,8 +262,8 @@ const HalamanResetPassword: React.FC<HalamanResetPasswordProps> = ({
           </div>
 
           <div className="relative">
-            <label className="block text-xs font-bold text-[#111c2d] mb-1.5">Konfirmasi Kata Sandi Baru</label>
-            <input
+            <label htmlFor="reset-konfirmasi" className="block text-xs font-bold text-[#111c2d] mb-1.5">Konfirmasi Kata Sandi Baru</label>
+            <input id="reset-konfirmasi"
               type={showConfirmPassword ? 'text' : 'password'}
               required
               placeholder="••••••••"

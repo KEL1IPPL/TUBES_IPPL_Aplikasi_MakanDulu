@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { fotoMenuValid } = require('../validation/foto');
 
 const RASA_VALID     = ['pedas', 'gurih', 'manis', 'asam', 'asin'];
 
@@ -6,7 +7,7 @@ const RASA_VALID     = ['pedas', 'gurih', 'manis', 'asam', 'asin'];
 const validasiInputMenu = (body) => {
   const errors = [];
 
-  const { namaMenu, kategori, harga, deskripsi, fotoUrl, rasaKarakter, stok } = body;
+  const { namaMenu, kategori, harga, deskripsi, fotoUrl, rasaKarakter, stok } = body || {};
 
   if (!namaMenu || typeof namaMenu !== 'string' || !namaMenu.trim()) {
     errors.push('Nama menu wajib diisi.');
@@ -38,17 +39,8 @@ const validasiInputMenu = (body) => {
     errors.push('Deskripsi maksimal 500 karakter.');
   }
 
-  if (fotoUrl && fotoUrl.trim()) {
-    const trimmed = fotoUrl.trim();
-    const isDataUrl = trimmed.startsWith('data:image/');
-    const isRelative = trimmed.startsWith('/uploads/') || trimmed.startsWith('/');
-    if (!isDataUrl && !isRelative) {
-      try {
-        new URL(trimmed);
-      } catch {
-        errors.push('Format foto tidak valid. Gunakan file gambar atau URL yang valid.');
-      }
-    }
+  if (!fotoMenuValid(fotoUrl)) {
+    errors.push('Gunakan gambar maksimal 5 MB, alamat lokal, atau URL HTTPS yang valid.');
   }
 
   if (rasaKarakter !== undefined) {
@@ -261,10 +253,11 @@ const updateMenu = async (req, res) => {
     await db.execute(
       `UPDATE Menu SET
          namaMenu=?, kategori=?, harga=?,
-         deskripsi=?, foto=?, fotoUrl=?, rasaKarakter=?, modifier=?, stok=?, statusAktif=?
+         deskripsi=?, foto=IF(?, ?, foto), fotoUrl=IF(?, ?, fotoUrl), rasaKarakter=?, modifier=?, stok=?, statusAktif=?
        WHERE idMenu=? AND idPenjual=?`,
       [namaMenu.trim(), kategori.trim(), hargaNum,
-       (deskripsi||'').trim()||null, (fotoUrl||'').trim()||null, (fotoUrl||'').trim()||null,
+       (deskripsi||'').trim()||null, fotoUrl !== undefined, fotoUrl?.trim() || null,
+       fotoUrl !== undefined, fotoUrl?.trim() || null,
        rasaStr||null, (modifier||'').trim()||null, stokNum, aktif, idMenu, idPenjual]
     );
     return res.status(200).json({
